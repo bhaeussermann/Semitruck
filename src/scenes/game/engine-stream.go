@@ -10,14 +10,12 @@ type engineStream struct {
 	currentOscillationLength float64
 	previousBufferOscillationLength float64
 	position int
-	sampleJitter []float64
 }
 
 func CreateEngineStream() *engineStream {
 	return &engineStream {
 		currentOscillationLength: math.MaxFloat64,
 		previousBufferOscillationLength: math.MaxFloat64,
-		sampleJitter: getSampleJitter(),
 	}
 }
 
@@ -45,7 +43,7 @@ func (s *engineStream) Read(buf []byte) (int, error) {
 	
 	currentBufferOscillationLength := s.currentOscillationLength
 	for offset := 0; offset < sampleBufferSize; offset++ {
-		sample := math.Float32bits(float32(s.getSample(s.position + offset, currentBufferOscillationLength)))
+		sample := math.Float32bits(float32(getSample(s.position + offset, currentBufferOscillationLength)))
 		buf[offset * 8] = byte(sample)
 		buf[offset * 8 + 1] = byte(sample >> 8)
 		buf[offset * 8 + 2] = byte(sample >> 16)
@@ -61,19 +59,30 @@ func (s *engineStream) Read(buf []byte) (int, error) {
 	return sampleBufferSize * bytesPerSample, nil
 }
 
-func (s *engineStream) getSample(sample int, oscillationLength float64) float64 {
-	phase := 2 * math.Pi * float64(sample) / oscillationLength + s.sampleJitter[sample % len(s.sampleJitter)]
+func getSample(sample int, oscillationLength float64) float64 {
+	phase := 2 * math.Pi * float64(sample) / oscillationLength + sampleJitter[sample % len(sampleJitter)]
 
 	var harmonicStack float64 = 0
 	for level := 1; level <= harmonicCount; level++ {
-		decay := 1 / math.Pow(float64(level), 1.5)
-		harmonicStack += math.Sin(phase * float64(level)) * decay
+		harmonicStack += math.Sin(phase * float64(level)) * decayFactors[level - 1]
 	}
 
 	// Soft distortion
 	harmonicStack = math.Tanh(1.8 * harmonicStack)
 
 	return harmonicStack
+}
+
+var sampleJitter []float64
+var decayFactors []float64
+
+func init() {
+	sampleJitter = getSampleJitter()
+
+	decayFactors = make([]float64, harmonicCount)
+	for level := 1; level <= harmonicCount; level++ {
+		decayFactors[level - 1] = 1 / math.Pow(float64(level), 1.5)
+	}
 }
 
 func getSampleJitter() []float64 {
