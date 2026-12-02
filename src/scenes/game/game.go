@@ -6,11 +6,13 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/bhaeussermann/semitruck/components"
 	"github.com/bhaeussermann/semitruck/components/menu"
 	"github.com/bhaeussermann/semitruck/scenes"
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/audio"
 	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -22,6 +24,8 @@ type Game struct {
 	truckImage *ebiten.Image
 	semitrailerImage *ebiten.Image
 	wheelImage *ebiten.Image
+	engineStream *engineStream
+	enginePlayer *audio.Player
 
 	isDisplayingMenu bool
 	initializeMenu sync.Once
@@ -59,6 +63,16 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	wheelImage := ebiten.NewImage(wheelLength, wheelWidth)
 	wheelImage.Fill(color.Black)
 
+	if audioContext == nil {
+		audioContext = audio.NewContext(sampleRate)
+	}
+	engineStream := CreateEngineStream()
+	player, error := audioContext.NewPlayerF32(engineStream)
+	if error != nil {
+		return nil, error
+	}
+	player.SetBufferSize(time.Millisecond * 100)
+
 	courseBorders := []*border{
 		createBorder([]point{{courseSize.X - 10, courseSize.Y - 10}, {10, courseSize.Y - 10}, {10, 10}, {courseSize.X - 10, 10}, {courseSize.X - 10, courseSize.Y - 10}}, 20),
 		createBorder([]point{{200, 550}, {500, 400}, {650, 380}, {650, 220}}, 20),
@@ -69,6 +83,8 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		truckImage: truckImage,
 		semitrailerImage: semitrailerImage,
 		wheelImage: wheelImage,
+		engineStream: engineStream,
+		enginePlayer: player,
 		exitToScene: exitToScene,
 		menuBackgroundScale: 1,
 		viewTopLeft: components.Coordinatesf{},
@@ -122,6 +138,7 @@ func (g *Game) Update() scenes.SceneChange {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
 		g.isDisplayingMenu = !g.isDisplayingMenu
 		if g.isDisplayingMenu {
+			g.enginePlayer.PauseAndStopReading()
 			g.initializeMenu.Do(g.createMenu)
 		}
 	}
@@ -152,6 +169,11 @@ func (g *Game) Update() scenes.SceneChange {
 	}
 
 	g.updateViewLocation()
+	
+	g.engineStream.SetRPM(g.truck.getEngineRPM())
+	if !g.enginePlayer.IsPlaying() {
+		g.enginePlayer.Play()
+	}
 
 	return scenes.SceneChange{}
 }
@@ -438,21 +460,24 @@ func (g *Game) drawSemitrailer(screen *ebiten.Image, colorScale ebiten.ColorScal
 	screen.DrawImage(g.semitrailerImage, &ebiten.DrawImageOptions{ColorScale: colorScale, GeoM: geom})
 }
 
-var menuBackgroundTargetScale float32 = 0.5
-var menuBackgroundFadeSpeed float32 = 0.05
-
 var courseSize = components.Coordinatesf{X: 1600, Y: 1400}
+var audioContext *audio.Context
 
-var edgeStripeWidth = 15.0
-var edgeStripeGap = 20.0
+const (
+	menuBackgroundTargetScale float32 = 0.5
+	menuBackgroundFadeSpeed float32 = 0.05
 
-var widthRatio = 0.775
-var frontRatio = 0.01
-var rearRatio = 0.98
-var frontWheelLengthRatio = 0.15
-var rearWheelLengthRatio = 0.85
-var wheelLength = 30
-var wheelWidth = 12
-var couplingPlateRatio = 0.9
-var kingPinRatio = 0.28
-var semitrailerFrontRatio = 0.4
+	edgeStripeWidth = 15.0
+	edgeStripeGap = 20.0
+
+	widthRatio = 0.775
+	frontRatio = 0.01
+	rearRatio = 0.98
+  frontWheelLengthRatio = 0.15
+  rearWheelLengthRatio = 0.85
+  wheelLength = 30
+  wheelWidth = 12
+  couplingPlateRatio = 0.9
+  kingPinRatio = 0.28
+  semitrailerFrontRatio = 0.4
+)

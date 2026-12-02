@@ -26,6 +26,10 @@ func (t *truck) getLocation() *location {
 	return &location{t.frontX, t.frontY, t.direction}
 }
 
+func (t *truck) getEngineRPM() float64 {
+	return idleRpm + ((maximumRpm - idleRpm) * math.Abs(t.speed) / maximumForwardSpeed)
+}
+
 func (t *truck) updateMovement() {
 	t.updateSpeed()
 	t.turn()
@@ -166,14 +170,18 @@ func (t *truck) getCenter() (x float64, y float64) {
 	return t.frontX - math.Cos(t.direction) * t.length / 2, t.frontY - math.Sin(t.direction) * t.length / 2
 }
 
-var acceleration = 0.03
-var frictionFactor = 0.95
-var breakFactor = 0.9
-var bumpForceCoefficient = 2.0
-var bumpFrictionFactor = 0.95
-var maximumForwardSpeed = 4.0
-var maximumReverseSpeed = 1.5
-var maxTurnAngle = math.Pi / 4
-var turnSpeed = maxTurnAngle / 10
+const (
+	acceleration = 0.03
+	frictionFactor = 0.95
+	breakFactor = 0.9
+	bumpForceCoefficient = 2.0
+	bumpFrictionFactor = 0.95
+	maximumForwardSpeed = 4.0
+	maximumReverseSpeed = 1.5
+	idleRpm = 600.0
+	maximumRpm = 1400.0
+	maxTurnAngle = math.Pi / 4
+	turnSpeed = maxTurnAngle / 10
 
-var epsilon = 0.00001
+	epsilon = 0.00001
+)
