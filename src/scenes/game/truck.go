@@ -27,7 +27,7 @@ func (t *truck) getLocation() *location {
 }
 
 func (t *truck) getEngineRPM() float64 {
-	return idleRpm + ((maximumRpm - idleRpm) * math.Abs(t.speed) / maximumForwardSpeed)
+	return idleRpm + ((maximumRpm - idleRpm) * math.Abs(t.speed) / maximumStraightForwardSpeed)
 }
 
 func (t *truck) updateMovement() {
@@ -39,7 +39,9 @@ func (t *truck) updateMovement() {
 
 func (t *truck) updateSpeed() {
 	if ebiten.IsKeyPressed(ebiten.KeyArrowUp) {
-		t.speed = math.Min(maximumForwardSpeed, t.speed + acceleration)
+		turningFactor := math.Abs(t.wheelTurnDirection) / maximumTurnAngle
+		maximumSpeed := maximumStraightForwardSpeed * (1 - turningFactor) + maximumTurningForwardSpeed * turningFactor
+		t.speed = math.Min(maximumSpeed, t.speed + acceleration)
 	} else if ebiten.IsKeyPressed(ebiten.KeyArrowDown) {
 		if t.speed >= acceleration {
 			t.speed *= breakFactor
@@ -56,9 +58,9 @@ func (t *truck) updateSpeed() {
 
 func (t *truck) turn() {
 	if ebiten.IsKeyPressed(ebiten.KeyArrowLeft) {
-		t.wheelTurnDirection = math.Max(-maxTurnAngle, t.wheelTurnDirection - turnSpeed)
+		t.wheelTurnDirection = math.Max(-maximumTurnAngle, t.wheelTurnDirection - turnSpeed)
 	} else if ebiten.IsKeyPressed(ebiten.KeyArrowRight) {
-		t.wheelTurnDirection = math.Min(maxTurnAngle, t.wheelTurnDirection + turnSpeed)
+		t.wheelTurnDirection = math.Min(maximumTurnAngle, t.wheelTurnDirection + turnSpeed)
 	} else if math.Abs(t.wheelTurnDirection) < turnSpeed {
 		t.wheelTurnDirection = 0
 	} else if t.wheelTurnDirection > 0 {
@@ -176,12 +178,13 @@ const (
 	breakFactor = 0.9
 	bumpForceCoefficient = 2.0
 	bumpFrictionFactor = 0.95
-	maximumForwardSpeed = 4.0
+	maximumStraightForwardSpeed = 4.0
+	maximumTurningForwardSpeed = 3.0
 	maximumReverseSpeed = 1.5
 	idleRpm = 600.0
 	maximumRpm = 1400.0
-	maxTurnAngle = math.Pi / 4
-	turnSpeed = maxTurnAngle / 10
+	maximumTurnAngle = math.Pi / 4
+	turnSpeed = maximumTurnAngle / 15
 
 	epsilon = 0.00001
 )
