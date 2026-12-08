@@ -2,8 +2,10 @@ package game
 
 import (
 	"image/color"
+	"io"
 	"log"
 	"math"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/bhaeussermann/semitruck/scenes"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
+	"github.com/hajimehoshi/ebiten/v2/audio/wav"
 	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -26,6 +29,7 @@ type Game struct {
 	wheelImage *ebiten.Image
 	engineStream *engineStream
 	enginePlayer *audio.Player
+	bumpPlayer *audio.Player
 
 	isDisplayingMenu bool
 	initializeMenu sync.Once
@@ -67,11 +71,16 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		audioContext = audio.NewContext(sampleRate)
 	}
 	engineStream := CreateEngineStream()
-	player, error := audioContext.NewPlayerF32(engineStream)
+	enginePlayer, error := audioContext.NewPlayerF32(engineStream)
 	if error != nil {
 		return nil, error
 	}
-	player.SetBufferSize(time.Millisecond * 100)
+	enginePlayer.SetBufferSize(time.Millisecond * 100)
+
+	bumpPlayer, error := getBumpPlayer(audioContext)
+	if error != nil {
+		return nil, error
+	}
 
 	courseBorders := []*border{
 		createBorder([]point{{courseSize.X - 10, courseSize.Y - 10}, {10, courseSize.Y - 10}, {10, 10}, {courseSize.X - 10, 10}, {courseSize.X - 10, courseSize.Y - 10}}, 20),
@@ -84,7 +93,8 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		semitrailerImage: semitrailerImage,
 		wheelImage: wheelImage,
 		engineStream: engineStream,
-		enginePlayer: player,
+		enginePlayer: enginePlayer,
+		bumpPlayer: bumpPlayer,
 		exitToScene: exitToScene,
 		menuBackgroundScale: 1,
 		viewTopLeft: components.Coordinatesf{},
@@ -114,6 +124,24 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		initializeMenu: sync.Once{},
 		menu: &menu.Menu{},
 	}, nil
+}
+
+func getBumpPlayer(audioContext *audio.Context) (*audio.Player, error) {
+	bumpReader, error := os.Open("../sounds/bump.wav")
+	if error != nil {
+		return nil, error
+	}
+	defer bumpReader.Close()
+	bumpStream, error := wav.DecodeF32(bumpReader)
+	if error != nil {
+		return nil, error
+	}
+	bumpBytes, error := io.ReadAll(bumpStream)
+	if error != nil {
+		return nil, error
+	}
+	bumpPlayer := audioContext.NewPlayerF32FromBytes(bumpBytes)
+	return bumpPlayer, nil
 }
 
 func getAllEdgeLines(borders []*border) []*edgeLine {
@@ -160,12 +188,20 @@ func (g *Game) Update() scenes.SceneChange {
 	
 	truck.updateMovement()
 
-	isStuck := g.processCollision() && g.isColliding()
-	if isStuck {
-		truck.frontX, truck.frontY = initialTruckFrontX, initialTruckFrontY
-		truck.bumpVelocityX = 0
-		truck.bumpVelocityY = 0
-		truck.speed = 0
+	speedBeforeCollision := truck.speed
+	if g.processCollision() {
+		isStuck := g.isColliding()
+		if isStuck {
+			truck.frontX, truck.frontY = initialTruckFrontX, initialTruckFrontY
+			truck.bumpVelocityX = 0
+			truck.bumpVelocityY = 0
+			truck.speed = 0
+		}
+		
+		if math.Abs(speedBeforeCollision) >= bumpSpeed {
+			g.bumpPlayer.Rewind()
+			g.bumpPlayer.Play()
+		}
 	}
 
 	g.updateViewLocation()
@@ -480,4 +516,6 @@ const (
   couplingPlateRatio = 0.9
   kingPinRatio = 0.28
   semitrailerFrontRatio = 0.4
+
+	bumpSpeed = 0.5
 )
