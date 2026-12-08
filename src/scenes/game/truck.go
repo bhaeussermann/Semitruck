@@ -27,7 +27,12 @@ func (t *truck) getLocation() *location {
 }
 
 func (t *truck) getEngineRPM() float64 {
-	return idleRpm + ((maximumRpm - idleRpm) * math.Abs(t.speed) / maximumStraightForwardSpeed)
+	return idleRpm + ((maximumRpm - idleRpm) * t.getEffectiveSpeed() / maximumStraightForwardSpeed)
+}
+
+func (t *truck) getEffectiveSpeed() float64 {
+	propelVelocityX, propelVelocityY := t.speed * math.Cos(t.direction), t.speed * math.Sin(t.direction)
+	return math.Sqrt(sqr(propelVelocityX + t.bumpVelocityX) + sqr(propelVelocityY + t.bumpVelocityY))
 }
 
 func (t *truck) updateMovement() {
