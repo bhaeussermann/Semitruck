@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"image/color"
 	"io"
 	"log"
@@ -30,6 +31,7 @@ type Game struct {
 	engineStream *engineStream
 	enginePlayer *audio.Player
 	bumpPlayer *audio.Player
+	beepPlayer *audio.Player
 
 	isDisplayingMenu bool
 	initializeMenu sync.Once
@@ -77,7 +79,11 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	}
 	enginePlayer.SetBufferSize(time.Millisecond * 100)
 
-	bumpPlayer, error := getBumpPlayer(audioContext)
+	bumpPlayer, error := getSoundPlayer(audioContext, "bump")
+	if error != nil {
+		return nil, error
+	}
+	beepPlayer, error := getSoundPlayer(audioContext, "beep")
 	if error != nil {
 		return nil, error
 	}
@@ -95,6 +101,7 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		engineStream: engineStream,
 		enginePlayer: enginePlayer,
 		bumpPlayer: bumpPlayer,
+		beepPlayer: beepPlayer,
 		exitToScene: exitToScene,
 		menuBackgroundScale: 1,
 		viewTopLeft: components.Coordinatesf{},
@@ -126,22 +133,22 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	}, nil
 }
 
-func getBumpPlayer(audioContext *audio.Context) (*audio.Player, error) {
-	bumpReader, error := os.Open("../sounds/bump.wav")
+func getSoundPlayer(audioContext *audio.Context, soundName string) (*audio.Player, error) {
+	reader, error := os.Open(fmt.Sprintf("../sounds/%s.wav", soundName))
 	if error != nil {
 		return nil, error
 	}
-	defer bumpReader.Close()
-	bumpStream, error := wav.DecodeF32(bumpReader)
+	defer reader.Close()
+	stream, error := wav.DecodeF32(reader)
 	if error != nil {
 		return nil, error
 	}
-	bumpBytes, error := io.ReadAll(bumpStream)
+	bytes, error := io.ReadAll(stream)
 	if error != nil {
 		return nil, error
 	}
-	bumpPlayer := audioContext.NewPlayerF32FromBytes(bumpBytes)
-	return bumpPlayer, nil
+	player := audioContext.NewPlayerF32FromBytes(bytes)
+	return player, nil
 }
 
 func getAllEdgeLines(borders []*border) []*edgeLine {
@@ -202,6 +209,15 @@ func (g *Game) Update() scenes.SceneChange {
 			g.bumpPlayer.Rewind()
 			g.bumpPlayer.Play()
 		}
+	}
+
+	if truck.isReversing() {
+		if !g.beepPlayer.IsPlaying() {
+			g.beepPlayer.Rewind()
+			g.beepPlayer.Play()
+		}
+	} else if g.beepPlayer.IsPlaying() {
+		g.beepPlayer.PauseAndStopReading()
 	}
 
 	g.updateViewLocation()

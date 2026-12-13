@@ -15,6 +15,7 @@ type truck struct {
 	direction float64
 	wheelTurnDirection float64
 	speed float64
+	reversingCountDown int
 	bumpVelocityX, bumpVelocityY float64
 }
 
@@ -28,6 +29,10 @@ func (t *truck) getLocation() *location {
 
 func (t *truck) getEngineRPM() float64 {
 	return idleRpm + ((maximumRpm - idleRpm) * t.getEffectiveSpeed() / maximumStraightForwardSpeed)
+}
+
+func (t *truck) isReversing() bool {
+	return t.reversingCountDown > 0
 }
 
 func (t *truck) getEffectiveSpeed() float64 {
@@ -55,6 +60,15 @@ func (t *truck) updateSpeed() {
 		}
 	} else {
 		t.speed *= frictionFactor
+		if math.Abs(t.speed) < epsilon {
+			t.speed = 0
+		}
+	}
+
+	if t.speed < -reversingSpeedThreshold {
+		t.reversingCountDown = reversingCountDownStart
+	} else if t.reversingCountDown > 0 {
+		t.reversingCountDown--
 	}
 
 	t.bumpVelocityX *= bumpFrictionFactor
@@ -190,6 +204,8 @@ const (
 	maximumRpm = 1400.0
 	maximumTurnAngle = math.Pi / 4
 	turnSpeed = maximumTurnAngle / 15
+	reversingSpeedThreshold = 0.01
+	reversingCountDownStart = 10
 
 	epsilon = 0.00001
 )
