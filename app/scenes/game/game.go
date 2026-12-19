@@ -1,23 +1,20 @@
 package game
 
 import (
-	"fmt"
 	"image/color"
-	"io"
 	"log"
 	"math"
-	"os"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/bhaeussermann/semitruck/components"
 	"github.com/bhaeussermann/semitruck/components/menu"
+	"github.com/bhaeussermann/semitruck/resources/images"
+	"github.com/bhaeussermann/semitruck/resources/sounds"
 	"github.com/bhaeussermann/semitruck/scenes"
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
-	"github.com/hajimehoshi/ebiten/v2/audio/wav"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
@@ -47,19 +44,19 @@ type Game struct {
 }
 
 func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
-	roadImage, _, error := ebitenutil.NewImageFromFile("../images/road.png")
+	roadImage, error := images.Load(images.Road_png)
 	if error != nil {
 		return nil, error
 	}
 
-	truckImage, _, error := ebitenutil.NewImageFromFile("../images/truck.png")
+	truckImage, error := images.Load(images.Truck_png)
 	if error != nil {
 		return nil, error
 	}
 	truckSpriteWidth := float64(truckImage.Bounds().Dy())
 	truckSpriteLength := float64(truckImage.Bounds().Dx())
 
-	semitrailerImage, _, error := ebitenutil.NewImageFromFile("../images/semitrailer.png")
+	semitrailerImage, error := images.Load(images.Semitrailer_png)
 	if error != nil {
 		return nil, error
 	}
@@ -79,11 +76,11 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	}
 	enginePlayer.SetBufferSize(time.Millisecond * 100)
 
-	bumpPlayer, error := getSoundPlayer(audioContext, "bump")
+	bumpPlayer, error := sounds.Load(audioContext, sounds.Bump_wav)
 	if error != nil {
 		return nil, error
 	}
-	beepPlayer, error := getSoundPlayer(audioContext, "beep")
+	beepPlayer, error := sounds.Load(audioContext, sounds.Beep_wav)
 	if error != nil {
 		return nil, error
 	}
@@ -131,24 +128,6 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		initializeMenu: sync.Once{},
 		menu: &menu.Menu{},
 	}, nil
-}
-
-func getSoundPlayer(audioContext *audio.Context, soundName string) (*audio.Player, error) {
-	reader, error := os.Open(fmt.Sprintf("../sounds/%s.wav", soundName))
-	if error != nil {
-		return nil, error
-	}
-	defer reader.Close()
-	stream, error := wav.DecodeF32(reader)
-	if error != nil {
-		return nil, error
-	}
-	bytes, error := io.ReadAll(stream)
-	if error != nil {
-		return nil, error
-	}
-	player := audioContext.NewPlayerF32FromBytes(bytes)
-	return player, nil
 }
 
 func getAllEdgeLines(borders []*border) []*edgeLine {

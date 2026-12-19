@@ -7,10 +7,10 @@ import (
 	"runtime"
 
 	"github.com/bhaeussermann/semitruck/components/menu"
+	"github.com/bhaeussermann/semitruck/resources/images"
 	"github.com/bhaeussermann/semitruck/scenes"
 	"github.com/bhaeussermann/semitruck/scenes/game"
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"golang.org/x/image/font/gofont/gobold"
 )
@@ -22,7 +22,7 @@ type GameMenu struct {
 }
 
 func NewGameMenu() (scenes.Scene, error) {
-	backgroundImage, _, error := ebitenutil.NewImageFromFile("../images/menu-background.jpg")
+	backgroundImage, error := images.Load(images.MenuBackground_jpg)
 	if error != nil {
 		return nil, error
 	}

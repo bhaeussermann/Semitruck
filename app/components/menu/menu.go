@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/bhaeussermann/semitruck/components"
+	"github.com/bhaeussermann/semitruck/resources/images"
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"golang.org/x/image/font/gofont/gobold"
@@ -38,7 +38,7 @@ type MenuItemSelectionIndex int
 var MenuItemSelectionIndex_None MenuItemSelectionIndex = -1
 
 func NewMenu(menuItemTexts []string) (*Menu, error) {
-	pointerImage, _, error := ebitenutil.NewImageFromFile("../images/pointer.png")
+	pointerImage, error := images.Load(images.Pointer_png)
 	if error != nil {
 		return nil, error
 	}
