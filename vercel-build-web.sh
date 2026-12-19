@@ -16,3 +16,5 @@ cd ..
 cp web/*.* bin/web
 mkdir bin/web/images
 cp images/*.* bin/web/images
+mkdir bin/web/sounds
+cp sounds/*.* bin/web/sounds
