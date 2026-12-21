@@ -119,6 +119,7 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 			spriteLength: semitrailerSpriteLength,
 			width: semitrailerSpriteWidth,
 			length: (1 - semitrailerFrontRatio) * semitrailerSpriteLength,
+			wheelsLocation: (semitrailerWheelLengthRatio - semitrailerFrontRatio) * semitrailerSpriteLength,
 			kingPinLocation: (kingPinRatio - semitrailerFrontRatio) * semitrailerSpriteLength,
 			frontX: 350,
 			frontY: 800,
@@ -169,9 +170,22 @@ func (g *Game) Update() scenes.SceneChange {
 		}
 	}
 
+	g.processTruckMovementAndCollisions()
+	g.processTrailerMovement()
+	g.updateViewLocation()
+
+	g.engineStream.SetRPM(g.truck.getEngineRPM())
+	if !g.enginePlayer.IsPlaying() {
+		g.enginePlayer.Play()
+	}
+
+	return scenes.SceneChange{}
+}
+
+func (g *Game) processTruckMovementAndCollisions() {
 	truck := g.truck
 	initialTruckFrontX, initialTruckFrontY := truck.frontX, truck.frontY
-	
+
 	truck.updateMovement()
 
 	speedBeforeCollision := truck.speed
@@ -183,7 +197,7 @@ func (g *Game) Update() scenes.SceneChange {
 			truck.bumpVelocityY = 0
 			truck.speed = 0
 		}
-		
+
 		if math.Abs(speedBeforeCollision) >= bumpSpeed {
 			g.bumpPlayer.Rewind()
 			g.bumpPlayer.Play()
@@ -198,15 +212,23 @@ func (g *Game) Update() scenes.SceneChange {
 	} else if g.beepPlayer.IsPlaying() {
 		g.beepPlayer.PauseAndStopReading()
 	}
+}
 
-	g.updateViewLocation()
-	
-	g.engineStream.SetRPM(g.truck.getEngineRPM())
-	if !g.enginePlayer.IsPlaying() {
-		g.enginePlayer.Play()
+func (g *Game) processTrailerMovement() {
+	semitrailer := g.semitrailer
+	if !semitrailer.isCoupled {
+		truckCouplingX, truckCouplingY := g.truck.getCouplingPlateLocation()
+		trailerCouplingX, trailerCouplingY := semitrailer.getKingPinLocation()
+		couplingDistance := math.Sqrt(sqr(truckCouplingX - trailerCouplingX) + sqr(truckCouplingY - trailerCouplingY))
+		if couplingDistance <= couplingSnapDistance {
+			semitrailer.isCoupled = true
+		}
 	}
 
-	return scenes.SceneChange{}
+	if semitrailer.isCoupled {
+		truckCouplingX, truckCouplingY := g.truck.getCouplingPlateLocation()
+		semitrailer.pull(truckCouplingX, truckCouplingY)
+	}
 }
 
 func (g *Game) createMenu() {
@@ -292,7 +314,7 @@ func getDeepestIntersectingTruckEdgeAndEdgeLine(intersectingLinePairs []*interse
 	if len(intersectingLinePairs) == 1 {
 		return intersectingLinePairs[0].truckEdge, intersectingLinePairs[0].edgeLine
 	}
-	edgeLineEnds := []point {}
+	edgeLineEnds := []point{}
 	for _, intersectingLinePair := range intersectingLinePairs {
 		strokeLine := intersectingLinePair.edgeLine.getStrokeLine()
 		edgeLineEnds = append(edgeLineEnds, point{strokeLine.x1, strokeLine.y1}, point{strokeLine.x2, strokeLine.y2})
@@ -323,7 +345,7 @@ func getDeepestIntersectingTruckEdgeAndEdgeLine(intersectingLinePairs []*interse
 }
 
 func getLinePairsWithCommonPoint(intersectingLinesPairs []*intersectingLinePair, point point) []*intersectingLinePair {
-	linePairsWithCommonPoint := []*intersectingLinePair {}
+	linePairsWithCommonPoint := []*intersectingLinePair{}
 	for _, intersectingLinesPair := range intersectingLinesPairs {
 		strokeLine := intersectingLinesPair.edgeLine.getStrokeLine()
 		if (strokeLine.x1 == point.x && strokeLine.y1 == point.y) || (strokeLine.x2 == point.x && strokeLine.y2 == point.y) {
@@ -359,7 +381,7 @@ func (g *Game) updateViewLocation() {
 		)
 	}
 
-	g.viewTopLeft = components.Coordinatesf { X: left, Y: top }
+	g.viewTopLeft = components.Coordinatesf{X: left, Y: top}
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
@@ -410,7 +432,7 @@ func (g *Game) drawRoad(screen *ebiten.Image, colorScale ebiten.ColorScale) {
 	if leftBound > 0 { leftBound -= imageWidth }
 	topBound := -(int(g.viewTopLeft.Y) % imageHeight)
 	if topBound > 0 { topBound -= imageHeight }
-	
+
 	for x := leftBound; x < int(g.screenSize.X); x += imageWidth {
 		for y := topBound; y < int(g.screenSize.Y); y += imageHeight {
 			geom := ebiten.GeoM{}
@@ -432,7 +454,7 @@ func (g *Game) drawBorder(screen *ebiten.Image, border *border, colorScale ebite
 		&path,
 		&vector.StrokeOptions{Width: float32(border.width)},
 		&vector.DrawPathOptions{AntiAlias: false, ColorScale: colorScale})
-	
+
 	g.drawEdgeStripes(screen, border, edgeStripeColorScale)
 }
 
@@ -504,13 +526,16 @@ const (
 	widthRatio = 0.775
 	frontRatio = 0.01
 	rearRatio = 0.98
-  frontWheelLengthRatio = 0.15
-  rearWheelLengthRatio = 0.85
-  wheelLength = 30
-  wheelWidth = 12
-  couplingPlateRatio = 0.9
-  kingPinRatio = 0.28
-  semitrailerFrontRatio = 0.4
+	frontWheelLengthRatio = 0.15
+	rearWheelLengthRatio = 0.85
+	wheelLength = 30
+	wheelWidth = 12
+	couplingPlateRatio = 0.9
 
+	semitrailerFrontRatio = 0.4
+	semitrailerWheelLengthRatio = 0.7
+	kingPinRatio = 0.15
+	couplingSnapDistance = 4.0
+	
 	bumpSpeed = 0.5
 )

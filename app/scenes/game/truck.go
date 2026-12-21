@@ -27,6 +27,10 @@ func (t *truck) getLocation() *location {
 	return &location{t.frontX, t.frontY, t.direction}
 }
 
+func (t *truck) getCouplingPlateLocation() (x float64, y float64) {
+	return t.frontX - t.couplingPlateLocation * math.Cos(t.direction), t.frontY - t.couplingPlateLocation * math.Sin(t.direction)
+}
+
 func (t *truck) getEngineRPM() float64 {
 	return idleRpm + ((maximumRpm - idleRpm) * t.getEffectiveSpeed() / maximumStraightForwardSpeed)
 }
