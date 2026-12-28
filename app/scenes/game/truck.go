@@ -27,6 +27,21 @@ func (t *truck) getLocation() *location {
 	return &location{t.frontX, t.frontY, t.direction}
 }
 
+func (t *truck) getVelocity() (float64, float64) {
+	return t.speed * math.Cos(t.direction) + t.bumpVelocityX, t.speed * math.Sin(t.direction) + t.bumpVelocityY
+}
+
+func (t *truck) setBumpVelocity(x, y float64) {
+	t.bumpVelocityX = x
+	t.bumpVelocityY = y
+	t.speed = 0
+}
+
+func (t *truck) move(deltaX, deltaY float64) {
+	t.frontX += deltaX
+	t.frontY += deltaY
+}
+
 func (t *truck) getCouplingPlateLocation() (x float64, y float64) {
 	return t.frontX - t.couplingPlateLocation * math.Cos(t.direction), t.frontY - t.couplingPlateLocation * math.Sin(t.direction)
 }
@@ -63,7 +78,7 @@ func (t *truck) updateSpeed() {
 			t.speed = math.Max(-maximumReverseSpeed, t.speed - acceleration)
 		}
 	} else {
-		t.speed *= frictionFactor
+		t.speed *= speedDecay
 		if math.Abs(t.speed) < epsilon {
 			t.speed = 0
 		}
@@ -75,8 +90,8 @@ func (t *truck) updateSpeed() {
 		t.reversingCountDown--
 	}
 
-	t.bumpVelocityX *= bumpFrictionFactor
-	t.bumpVelocityY *= bumpFrictionFactor
+	t.bumpVelocityX *= bumpVelocityDecay
+	t.bumpVelocityY *= bumpVelocityDecay
 }
 
 func (t *truck) turn() {
@@ -98,11 +113,9 @@ func (t *truck) moveFromBumpVelocity() {
 		return
 	}
 
-	rearWheelX := t.frontX - t.length * rearWheelLengthRatio * math.Cos(t.direction)
-	rearWheelY := t.frontY - t.length * rearWheelLengthRatio * math.Sin(t.direction)
+	rearWheelX, rearWheelY := t.getRearWheelLocation()
 
-	t.frontX += t.bumpVelocityX
-	t.frontY += t.bumpVelocityY
+	t.move(t.bumpVelocityX, t.bumpVelocityY)
 	t.direction = math.Atan2(t.frontY - rearWheelY, t.frontX - rearWheelX)
 }
 
@@ -111,8 +124,7 @@ func (t *truck) propel() {
 		return
 	}
 
-	rearWheelX := t.frontX - t.length * rearWheelLengthRatio * math.Cos(t.direction)
-	rearWheelY := t.frontY - t.length * rearWheelLengthRatio * math.Sin(t.direction)
+	rearWheelX, rearWheelY := t.getRearWheelLocation()
 
 	if math.Abs(t.wheelTurnDirection) > epsilon {
 		effectiveTurnAngle := math.Asin(t.speed * math.Sin(t.wheelTurnDirection * 2) / math.Sqrt(t.speed * t.speed + t.wheelDistance * t.wheelDistance + 2 * t.speed * t.length * math.Cos(t.wheelTurnDirection * 2)))
@@ -126,81 +138,23 @@ func (t *truck) propel() {
 
 	rearWheelX += t.speed * math.Cos(t.direction)
 	rearWheelY += t.speed * math.Sin(t.direction)
-	t.frontX = rearWheelX + t.length * rearWheelLengthRatio * math.Cos(t.direction)
-	t.frontY = rearWheelY + t.length * rearWheelLengthRatio * math.Sin(t.direction)
+	t.frontX = rearWheelX + t.length * truckRearWheelLengthRatio * math.Cos(t.direction)
+	t.frontY = rearWheelY + t.length * truckRearWheelLengthRatio * math.Sin(t.direction)
 }
 
-func (t *truck) bump(truckEdge *edgeLine, courseEdgeLine *edgeLine) {
-	truckVelocityX := t.speed * math.Cos(t.direction) + t.bumpVelocityX
-	truckVelocityY := t.speed * math.Sin(t.direction) + t.bumpVelocityY
-	truckSpeed := math.Sqrt(truckVelocityX * truckVelocityX + truckVelocityY * truckVelocityY)
-	truckMovementDirection := math.Atan2(truckVelocityY, truckVelocityX)
-
-	courseEdgeLineDirection := courseEdgeLine.getDirection()
-	opposingForceMagnitude := bumpForceCoefficient * truckSpeed * math.Abs(math.Sin(courseEdgeLineDirection - truckMovementDirection))
-
-	t.bumpVelocityX = truckVelocityX + opposingForceMagnitude * math.Cos(courseEdgeLine.frontDirection)
-	t.bumpVelocityY = truckVelocityY + opposingForceMagnitude * math.Sin(courseEdgeLine.frontDirection)
-	t.speed = 0
-
-	t.pushBack(truckEdge, courseEdgeLine)
+func (t *truck) getFrontWheelLocation() (x, y float64) {
+	return t.frontX - t.length * truckFrontWheelLengthRatio * math.Cos(t.direction), t.frontY - t.length * truckFrontWheelLengthRatio * math.Sin(t.direction)
 }
 
-func (t *truck) pushBack(truckEdge *edgeLine, courseEdgeLine *edgeLine) {
-	truckEdgeEndpoints := truckEdge.getStrokeLine()
-
-	var oppositeX float64
-	var oppositeY float64
-	if !courseEdgeLine.isInFront(truckEdgeEndpoints.x1, truckEdgeEndpoints.y1) {
-		oppositeX = truckEdgeEndpoints.x1
-		oppositeY = truckEdgeEndpoints.y1
-	} else if !courseEdgeLine.isInFront(truckEdgeEndpoints.x2, truckEdgeEndpoints.y2) {
-		oppositeX = truckEdgeEndpoints.x2
-		oppositeY = truckEdgeEndpoints.y2
-	} else {
-		return
-	}
-
-	if courseEdgeLine.isVertical() {
-		if truckEdge.isHorizontal() { return }
-		if oppositeY < courseEdgeLine.lowX {
-			oppositeX = truckEdge.getX(courseEdgeLine.lowX)
-		} else if oppositeY > courseEdgeLine.highX {
-			oppositeX = truckEdge.getX(courseEdgeLine.highX)
-		}
-		t.frontX -= oppositeX - courseEdgeLine.c
-		return
-	}
-
-	courseLineIntersectX, courseLineIntersectY, lineSection := courseEdgeLine.getClosestPoint(oppositeX, oppositeY)
-	shouldRecomputeOppositePoint := lineSection != lineSection_Middle
-	if shouldRecomputeOppositePoint {
-		if truckEdge.isVertical() {
-			oppositeY = (courseLineIntersectX - oppositeX) / courseEdgeLine.m + courseLineIntersectY
-		} else {
-			oppositeX = (courseLineIntersectX + (courseLineIntersectY - truckEdge.c) * courseEdgeLine.m) / (courseEdgeLine.m * truckEdge.m + 1)
-			oppositeY = truckEdge.getY(oppositeX)
-		}
-	}
-
-	pushDistance := math.Sqrt(sqr(courseLineIntersectY - oppositeY) + sqr(courseLineIntersectX - oppositeX))
-	pushAngle := math.Atan2(courseLineIntersectY - oppositeY, courseLineIntersectX - oppositeX)
-	t.frontX += pushDistance * math.Cos(pushAngle)
-	t.frontY += pushDistance * math.Sin(pushAngle)
-}
-
-func sqr(x float64) float64 { return x * x }
-
-func (t *truck) getCenter() (x float64, y float64) {
-	return t.frontX - math.Cos(t.direction) * t.length / 2, t.frontY - math.Sin(t.direction) * t.length / 2
+func (t *truck) getRearWheelLocation() (x, y float64) {
+	return t.frontX - t.length * truckRearWheelLengthRatio * math.Cos(t.direction), t.frontY - t.length * truckRearWheelLengthRatio * math.Sin(t.direction)
 }
 
 const (
 	acceleration = 0.03
-	frictionFactor = 0.95
+	speedDecay = 0.95
 	breakFactor = 0.9
 	bumpForceCoefficient = 2.0
-	bumpFrictionFactor = 0.95
 	maximumStraightForwardSpeed = 4.0
 	maximumTurningForwardSpeed = 3.0
 	maximumReverseSpeed = 1.5
@@ -210,6 +164,4 @@ const (
 	turnSpeed = maximumTurnAngle / 15
 	reversingSpeedThreshold = 0.01
 	reversingCountDownStart = 10
-
-	epsilon = 0.00001
 )

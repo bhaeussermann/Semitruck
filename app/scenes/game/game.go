@@ -63,7 +63,7 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	semitrailerSpriteWidth := float64(semitrailerImage.Bounds().Dy())
 	semitrailerSpriteLength := float64(semitrailerImage.Bounds().Dx())
 
-	wheelImage := ebiten.NewImage(wheelLength, wheelWidth)
+	wheelImage := ebiten.NewImage(truckWheelLength, truckWheelWidth)
 	wheelImage.Fill(color.Black)
 
 	if audioContext == nil {
@@ -107,11 +107,11 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		truck: &truck{
 			spriteWidth: truckSpriteWidth,
 			spriteLength: truckSpriteLength,
-			width: widthRatio * truckSpriteWidth,
-			length: (rearRatio - frontRatio) * truckSpriteLength,
-			wheelDistance: truckSpriteLength * (rearWheelLengthRatio - frontWheelLengthRatio),
-			couplingPlateLocation: (couplingPlateRatio - frontRatio) * truckSpriteLength,
-			frontX: 350,
+			width: truckWidthRatio * truckSpriteWidth,
+			length: (truckRearRatio - truckFrontRatio) * truckSpriteLength,
+			wheelDistance: truckSpriteLength * (truckRearWheelLengthRatio - truckFrontWheelLengthRatio),
+			couplingPlateLocation: (couplingPlateRatio - truckFrontRatio) * truckSpriteLength,
+			frontX: 550,
 			frontY: 150,
 		},
 		semitrailer: &semitrailer{
@@ -122,7 +122,7 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 			wheelsLocation: (semitrailerWheelLengthRatio - semitrailerFrontRatio) * semitrailerSpriteLength,
 			kingPinLocation: (kingPinRatio - semitrailerFrontRatio) * semitrailerSpriteLength,
 			frontX: 350,
-			frontY: 800,
+			frontY: 150,
 		},
 		screenSize: components.Coordinatesf{},
 		isDisplayingMenu: false,
@@ -134,7 +134,7 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 func getAllEdgeLines(borders []*border) []*edgeLine {
 	edgeLines := []*edgeLine{}
 	for _, border := range borders {
-		edgeLines = append(edgeLines, border.edges[0].getStartEdgeLine(), border.edges[len(border.edges) - 1].getEndEdgeLine())
+		edgeLines = append(edgeLines, border.edges[0].getStartEdgeLine(), border.edges[len(border.edges)-1].getEndEdgeLine())
 		for _, edge := range border.edges {
 			edgeLines = slices.Concat(edgeLines, edge.getEdgeLines())
 		}
@@ -171,7 +171,7 @@ func (g *Game) Update() scenes.SceneChange {
 	}
 
 	g.processTruckMovementAndCollisions()
-	g.processTrailerMovement()
+	g.processTrailerMovementAndCollisions()
 	g.updateViewLocation()
 
 	g.engineStream.SetRPM(g.truck.getEngineRPM())
@@ -182,6 +182,18 @@ func (g *Game) Update() scenes.SceneChange {
 	return scenes.SceneChange{}
 }
 
+func (g *Game) createMenu() {
+	menuItemTexts := []string{
+		"Continue",
+		"Exit to menu",
+	}
+	var error error
+	g.menu, error = menu.NewMenu(menuItemTexts)
+	if error != nil {
+		log.Fatal(error)
+	}
+}
+
 func (g *Game) processTruckMovementAndCollisions() {
 	truck := g.truck
 	initialTruckFrontX, initialTruckFrontY := truck.frontX, truck.frontY
@@ -189,7 +201,7 @@ func (g *Game) processTruckMovementAndCollisions() {
 	truck.updateMovement()
 
 	speedBeforeCollision := truck.speed
-	if g.processCollision() {
+	if g.processTruckCollisions() {
 		isStuck := g.isColliding()
 		if isStuck {
 			truck.frontX, truck.frontY = initialTruckFrontX, initialTruckFrontY
@@ -198,7 +210,7 @@ func (g *Game) processTruckMovementAndCollisions() {
 			truck.speed = 0
 		}
 
-		if math.Abs(speedBeforeCollision) >= bumpSpeed {
+		if math.Abs(speedBeforeCollision) >= bumpSpeedThreshold {
 			g.bumpPlayer.Rewind()
 			g.bumpPlayer.Play()
 		}
@@ -214,55 +226,65 @@ func (g *Game) processTruckMovementAndCollisions() {
 	}
 }
 
+func (g *Game) processTrailerMovementAndCollisions() {
+	g.processTrailerMovement()
+
+	if g.semitrailer.isCoupled() {
+		speedBeforeCollision := g.truck.speed
+		if (g.processTrailerCollisions() && (math.Abs(speedBeforeCollision) >= bumpSpeedThreshold)) {
+			g.bumpPlayer.Rewind()
+			g.bumpPlayer.Play()
+		}
+
+		if g.semitrailer.hasBumpVelocity() {
+			g.semitrailer.pullTruck()
+		}
+	}
+}
+
 func (g *Game) processTrailerMovement() {
 	semitrailer := g.semitrailer
-	if !semitrailer.isCoupled {
+	if !semitrailer.isCoupled() {
 		truckCouplingX, truckCouplingY := g.truck.getCouplingPlateLocation()
 		trailerCouplingX, trailerCouplingY := semitrailer.getKingPinLocation()
 		couplingDistance := math.Sqrt(sqr(truckCouplingX - trailerCouplingX) + sqr(truckCouplingY - trailerCouplingY))
 		if couplingDistance <= couplingSnapDistance {
-			semitrailer.isCoupled = true
+			semitrailer.couple(g.truck)
 		}
 	}
 
-	if semitrailer.isCoupled {
+	if semitrailer.isCoupled() {
 		truckCouplingX, truckCouplingY := g.truck.getCouplingPlateLocation()
 		semitrailer.pull(truckCouplingX, truckCouplingY)
+		semitrailer.moveFromBumpVelocity()
 	}
 }
 
-func (g *Game) createMenu() {
-	menuItemTexts := []string{
-		"Continue",
-		"Exit to menu",
-	}
-	var error error
-	g.menu, error = menu.NewMenu(menuItemTexts)
-	if error != nil {
-		log.Fatal(error)
-	}
+func (g *Game) processTruckCollisions() bool {
+	return g.processCollisions(g.truck, append(getEdges(g.semitrailer), g.courseEdgeLines...))
 }
 
-func (g *Game) processCollision() bool {
-	truck := g.truck
-	truckEdges := getEdges(truck)
-	obstacleEdgeLines := append(getEdges(g.semitrailer), g.courseEdgeLines...)
+func (g *Game) processTrailerCollisions() bool {
+	return g.processCollisions(g.semitrailer, g.courseEdgeLines)
+}
 
-	truckCenterX, truckCenterY := truck.getCenter()
-	for _, truckEdge := range truckEdges {
+func (g *Game) processCollisions(vehicle vehicle, obstacleEdgeLines []*edgeLine) bool {
+	vehicleEdges := getEdges(vehicle)
+	vehicleCenterX, vehicleCenterY := getCenter(vehicle)
+	for _, vehicleEdge := range vehicleEdges {
 		for _, obstacleEdgeLine := range obstacleEdgeLines {
-			if truckEdgeSkipsOverEdgeLine(truckCenterX, truckCenterY, truckEdge, obstacleEdgeLine, g.courseEdgeLines) {
-				truck.bump(truckEdge, obstacleEdgeLine)
+			if vehicleEdgeSkipsOverEdgeLine(vehicleCenterX, vehicleCenterY, vehicleEdge, obstacleEdgeLine, g.courseEdgeLines) {
+				bump(vehicle, vehicleEdge, obstacleEdgeLine)
 				return true
 			}
 		}
 	}
 
 	intersectingLinePairs := []*intersectingLinePair{}
-	for _, truckEdge := range truckEdges {
+	for _, vehicleEdge := range vehicleEdges {
 		for _, obstacleEdgeLine := range obstacleEdgeLines {
-			if truckEdge.intersectsLine(obstacleEdgeLine) {
-				intersectingLinePairs = append(intersectingLinePairs, &intersectingLinePair{truckEdge, obstacleEdgeLine})
+			if vehicleEdge.intersectsLine(obstacleEdgeLine) {
+				intersectingLinePairs = append(intersectingLinePairs, &intersectingLinePair{vehicleEdge, obstacleEdgeLine})
 			}
 		}
 	}
@@ -271,8 +293,8 @@ func (g *Game) processCollision() bool {
 		return false
 	}
 
-	truckEdge, edgeLine := getDeepestIntersectingTruckEdgeAndEdgeLine(intersectingLinePairs)
-	truck.bump(truckEdge, edgeLine)
+	vehicleEdge, edgeLine := getDeepestIntersectingVehicleEdgeAndEdgeLine(intersectingLinePairs)
+	bump(vehicle, vehicleEdge, edgeLine)
 	return true
 }
 
@@ -288,21 +310,21 @@ func (g *Game) isColliding() bool {
 	return false
 }
 
-func truckEdgeSkipsOverEdgeLine(truckCenterX float64, truckCenterY float64, truckEdgeLine *edgeLine, edgeLine *edgeLine, allEdgeLines []*edgeLine) bool {
-	truckStrokeLine := truckEdgeLine.getStrokeLine()
-	isPoint1OnSameSide := edgeLine.arePointsOnSameSide(truckCenterX, truckCenterY, truckStrokeLine.x1, truckStrokeLine.y1)
-	isPoint2OnSameSide := edgeLine.arePointsOnSameSide(truckCenterX, truckCenterY, truckStrokeLine.x2, truckStrokeLine.y2)
+func vehicleEdgeSkipsOverEdgeLine(truckCenterX float64, truckCenterY float64, vehicleEdgeLine *edgeLine, edgeLine *edgeLine, allEdgeLines []*edgeLine) bool {
+	vehicleStrokeLine := vehicleEdgeLine.getStrokeLine()
+	isPoint1OnSameSide := edgeLine.arePointsOnSameSide(truckCenterX, truckCenterY, vehicleStrokeLine.x1, vehicleStrokeLine.y1)
+	isPoint2OnSameSide := edgeLine.arePointsOnSameSide(truckCenterX, truckCenterY, vehicleStrokeLine.x2, vehicleStrokeLine.y2)
 
 	if isPoint1OnSameSide || isPoint2OnSameSide { return false }
 
-	_, _, point1ClosestPointOnEdgeLine := edgeLine.getClosestPoint(truckStrokeLine.x1, truckStrokeLine.y1)
-	_, _, point2ClosestPointOnEdgeLine := edgeLine.getClosestPoint(truckStrokeLine.x2, truckStrokeLine.y2)
+	_, _, point1ClosestPointOnEdgeLine := edgeLine.getClosestPoint(vehicleStrokeLine.x1, vehicleStrokeLine.y1)
+	_, _, point2ClosestPointOnEdgeLine := edgeLine.getClosestPoint(vehicleStrokeLine.x2, vehicleStrokeLine.y2)
 
 	skipsOverEdgeLine := (point1ClosestPointOnEdgeLine != lineSection_Middle) && (point2ClosestPointOnEdgeLine != lineSection_Middle) && (point1ClosestPointOnEdgeLine != point2ClosestPointOnEdgeLine)
 	if !skipsOverEdgeLine { return false }
 
 	for _, otherEdgeLine := range allEdgeLines {
-		if (otherEdgeLine != edgeLine) && (truckEdgeLine.intersectsLine(otherEdgeLine)) {
+		if (otherEdgeLine != edgeLine) && (vehicleEdgeLine.intersectsLine(otherEdgeLine)) {
 			return true
 		}
 	}
@@ -310,9 +332,9 @@ func truckEdgeSkipsOverEdgeLine(truckCenterX float64, truckCenterY float64, truc
 	return false
 }
 
-func getDeepestIntersectingTruckEdgeAndEdgeLine(intersectingLinePairs []*intersectingLinePair) (*edgeLine, *edgeLine) {
+func getDeepestIntersectingVehicleEdgeAndEdgeLine(intersectingLinePairs []*intersectingLinePair) (*edgeLine, *edgeLine) {
 	if len(intersectingLinePairs) == 1 {
-		return intersectingLinePairs[0].truckEdge, intersectingLinePairs[0].edgeLine
+		return intersectingLinePairs[0].vehicleEdge, intersectingLinePairs[0].edgeLine
 	}
 	edgeLineEnds := []point{}
 	for _, intersectingLinePair := range intersectingLinePairs {
@@ -325,23 +347,23 @@ func getDeepestIntersectingTruckEdgeAndEdgeLine(intersectingLinePairs []*interse
 			var maximumIntersectDepth float64 = 0
 			var maximumInterceptEdgeLine *edgeLine = nil
 			for _, linePair := range linePairsWithCommonPoint {
-				intersectPoint := linePair.edgeLine.getIntersectPoint(linePair.truckEdge)
+				intersectPoint := linePair.edgeLine.getIntersectPoint(linePair.vehicleEdge)
 				intersectDepth := sqr(intersectPoint.y - edgeLineEnd.y) + sqr(intersectPoint.x - edgeLineEnd.x)
 				if intersectDepth > maximumIntersectDepth {
 					maximumIntersectDepth = intersectDepth
 					maximumInterceptEdgeLine = linePair.edgeLine
 				}
 			}
-			oppositeTruckEdge := intersectingLinePairs[0].truckEdge
+			oppositeVehicleEdge := intersectingLinePairs[0].vehicleEdge
 			for _, intersectingLinePair := range intersectingLinePairs {
 				if intersectingLinePair.edgeLine != maximumInterceptEdgeLine {
-					oppositeTruckEdge = intersectingLinePair.truckEdge
+					oppositeVehicleEdge = intersectingLinePair.vehicleEdge
 				}
 			}
-			return oppositeTruckEdge, maximumInterceptEdgeLine
+			return oppositeVehicleEdge, maximumInterceptEdgeLine
 		}
 	}
-	return intersectingLinePairs[0].truckEdge, intersectingLinePairs[0].edgeLine
+	return intersectingLinePairs[0].vehicleEdge, intersectingLinePairs[0].edgeLine
 }
 
 func getLinePairsWithCommonPoint(intersectingLinesPairs []*intersectingLinePair, point point) []*intersectingLinePair {
@@ -356,12 +378,12 @@ func getLinePairsWithCommonPoint(intersectingLinesPairs []*intersectingLinePair,
 }
 
 type intersectingLinePair struct {
-	truckEdge *edgeLine
+	vehicleEdge *edgeLine
 	edgeLine *edgeLine
 }
 
 func (g *Game) updateViewLocation() {
-	truckCenterX, truckCenterY := g.truck.getCenter()
+	truckCenterX, truckCenterY := getCenter(g.truck)
 
 	var left, top float64
 	if g.screenSize.X > courseSize.X {
@@ -485,11 +507,11 @@ func (g *Game) drawEdgeStripes(screen *ebiten.Image, border *border, colorScale 
 }
 
 func (g *Game) drawTruck(screen *ebiten.Image, colorScale ebiten.ColorScale) {
-	g.drawTruckWheel(screen, -g.truck.width / 2 + float64(wheelWidth) / 2)
-	g.drawTruckWheel(screen, g.truck.width / 2 - float64(wheelWidth) / 2)
+	g.drawTruckWheel(screen, -g.truck.width / 2 + float64(truckWheelWidth) / 2)
+	g.drawTruckWheel(screen, g.truck.width / 2 - float64(truckWheelWidth) / 2)
 
 	geom := ebiten.GeoM{}
-	geom.Translate(-g.truck.spriteLength * (1 - frontRatio), -g.truck.spriteWidth / 2)
+	geom.Translate(-g.truck.spriteLength * (1 - truckFrontRatio), -g.truck.spriteWidth / 2)
 	geom.Rotate(g.truck.direction)
 	geom.Translate(g.truck.frontX - g.viewTopLeft.X, g.truck.frontY - g.viewTopLeft.Y)
 	screen.DrawImage(g.truckImage, &ebiten.DrawImageOptions{ColorScale: colorScale, GeoM: geom})
@@ -497,9 +519,9 @@ func (g *Game) drawTruck(screen *ebiten.Image, colorScale ebiten.ColorScale) {
 
 func (g *Game) drawTruckWheel(screen *ebiten.Image, offset float64) {
 	geom := ebiten.GeoM{}
-	geom.Translate(-float64(wheelLength) / 2, -float64(wheelWidth) / 2)
+	geom.Translate(-float64(truckWheelLength) / 2, -float64(truckWheelWidth) / 2)
 	geom.Rotate(g.truck.wheelTurnDirection)
-	geom.Translate(-g.truck.length * frontWheelLengthRatio, offset)
+	geom.Translate(-g.truck.length * truckFrontWheelLengthRatio, offset)
 	geom.Rotate(g.truck.direction)
 	geom.Translate(g.truck.frontX - g.viewTopLeft.X, g.truck.frontY - g.viewTopLeft.Y)
 	screen.DrawImage(g.wheelImage, &ebiten.DrawImageOptions{GeoM: geom})
@@ -523,19 +545,19 @@ const (
 	edgeStripeWidth = 15.0
 	edgeStripeGap = 20.0
 
-	widthRatio = 0.775
-	frontRatio = 0.01
-	rearRatio = 0.98
-	frontWheelLengthRatio = 0.15
-	rearWheelLengthRatio = 0.85
-	wheelLength = 30
-	wheelWidth = 12
+	truckWidthRatio = 0.775
+	truckFrontRatio = 0.01
+	truckRearRatio = 0.98
+	truckFrontWheelLengthRatio = 0.15
+	truckRearWheelLengthRatio = 0.85
+	truckWheelLength = 30
+	truckWheelWidth = 12
 	couplingPlateRatio = 0.9
 
 	semitrailerFrontRatio = 0.4
 	semitrailerWheelLengthRatio = 0.7
 	kingPinRatio = 0.15
 	couplingSnapDistance = 4.0
-	
-	bumpSpeed = 0.5
+
+	bumpSpeedThreshold = 0.5
 )
