@@ -17,6 +17,7 @@ type truck struct {
 	speed float64
 	reversingCountDown int
 	bumpVelocityX, bumpVelocityY float64
+	semitrailer *semitrailer
 }
 
 func (t *truck) getDimensions() *dimensions {
@@ -69,7 +70,10 @@ func (t *truck) updateMovement() {
 func (t *truck) updateSpeed() {
 	if ebiten.IsKeyPressed(ebiten.KeyArrowUp) {
 		turningFactor := math.Abs(t.wheelTurnDirection) / maximumTurnAngle
-		maximumSpeed := maximumStraightForwardSpeed * (1 - turningFactor) + maximumTurningForwardSpeed * turningFactor
+		maximumSpeed := maximumStraightForwardSpeed * ((1 - turningFactor) + turningSpeedFactor * turningFactor)
+		if t.semitrailer.isCoupled() {
+			maximumSpeed *= pullSpeedFactor
+		}
 		t.speed = math.Min(maximumSpeed, t.speed + acceleration)
 	} else if ebiten.IsKeyPressed(ebiten.KeyArrowDown) {
 		if t.speed >= acceleration {
@@ -156,8 +160,9 @@ const (
 	breakFactor = 0.9
 	bumpForceCoefficient = 2.0
 	maximumStraightForwardSpeed = 4.0
-	maximumTurningForwardSpeed = 3.0
 	maximumReverseSpeed = 1.5
+	turningSpeedFactor = 0.75
+	pullSpeedFactor = 0.7
 	idleRpm = 600.0
 	maximumRpm = 1400.0
 	maximumTurnAngle = math.Pi / 4
