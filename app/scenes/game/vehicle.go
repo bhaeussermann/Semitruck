@@ -1,6 +1,8 @@
 package game
 
-import "math"
+import (
+	"math"
+)
 
 type vehicle interface {
 	getDimensions() *dimensions
@@ -53,6 +55,9 @@ func bump(vehicle vehicle, vehicleEdge *edgeLine, courseEdgeLine *edgeLine) {
 
 	courseEdgeLineDirection := courseEdgeLine.getDirection()
 	opposingForceMagnitude := bumpForceCoefficient * truckSpeed * math.Abs(math.Sin(courseEdgeLineDirection - truckMovementDirection))
+	if opposingForceMagnitude > maximumBumpForce {
+		opposingForceMagnitude = maximumBumpForce
+	}
 
 	vehicle.setBumpVelocity(
 		truckVelocityX + opposingForceMagnitude * math.Cos(courseEdgeLine.frontDirection),
@@ -104,6 +109,7 @@ func pushBack(vehicle vehicle, truckEdge *edgeLine, courseEdgeLine *edgeLine) {
 func sqr(x float64) float64 { return x * x }
 
 const (
+	maximumBumpForce = 8.0
 	bumpVelocityDecay = 0.95
 	epsilon = 0.00001
 )

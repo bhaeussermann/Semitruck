@@ -274,8 +274,9 @@ func (g *Game) processTruckCollisions() bool {
 	}
 
 	if g.semitrailer.isCoupled() {
+		trailerEdgesSansFront := getEdges(g.semitrailer)[1:]
 		for _, truckEdge := range getEdges(truck) {
-			for _, semitrailerEdge := range getEdges(g.semitrailer) {
+			for _, semitrailerEdge := range trailerEdgesSansFront {
 				if truckEdge.intersectsLine(semitrailerEdge) {
 					if truck.speed < 0 {
 						truck.moveForward(-truck.speed)
@@ -372,7 +373,7 @@ func getDeepestIntersectingVehicleEdgeAndEdgeLine(intersectingLinePairs []*inter
 	for _, edgeLineEnd := range edgeLineEnds {
 		linePairsWithCommonPoint := getLinePairsWithCommonPoint(intersectingLinePairs, edgeLineEnd)
 		if len(linePairsWithCommonPoint) > 1 {
-			var maximumIntersectDepth float64 = 0
+			var maximumIntersectDepth float64 = math.Inf(-1)
 			var maximumInterceptEdgeLine *edgeLine = nil
 			for _, linePair := range linePairsWithCommonPoint {
 				intersectPoint := linePair.edgeLine.getIntersectPoint(linePair.vehicleEdge)
@@ -592,7 +593,7 @@ const (
 	truckWheelWidth = 12
 	couplingPlateRatio = 0.9
 
-	semitrailerFrontLengthRatio = 0.4
+	semitrailerFrontLengthRatio = 0.3
 	semitrailerWheelLengthRatio = 0.7
 	kingPinRatio = 0.15
 	couplingSnapDistance = 4.0

@@ -48,16 +48,11 @@ func (t *truck) getCouplingPlateLocation() (x float64, y float64) {
 }
 
 func (t *truck) getEngineRPM() float64 {
-	return idleRpm + ((maximumRpm - idleRpm) * t.getEffectiveSpeed() / maximumStraightForwardSpeed)
+	return idleRpm + ((maximumRpm - idleRpm) * math.Abs(t.speed) / maximumStraightForwardSpeed)
 }
 
 func (t *truck) isReversing() bool {
 	return t.reversingCountDown > 0
-}
-
-func (t *truck) getEffectiveSpeed() float64 {
-	propelVelocityX, propelVelocityY := t.speed * math.Cos(t.direction), t.speed * math.Sin(t.direction)
-	return math.Sqrt(sqr(propelVelocityX + t.bumpVelocityX) + sqr(propelVelocityY + t.bumpVelocityY))
 }
 
 func (t *truck) updateMovement() {
