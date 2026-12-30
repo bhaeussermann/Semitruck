@@ -154,6 +154,11 @@ func (t *truck) getRearWheelLocation() (x, y float64) {
 	return t.frontX - t.length * truckRearWheelLengthRatio * math.Cos(t.direction), t.frontY - t.length * truckRearWheelLengthRatio * math.Sin(t.direction)
 }
 
+func (t *truck) moveForward(distance float64) {
+	t.frontX += distance * math.Cos(t.direction)
+	t.frontY += distance * math.Sin(t.direction)
+}
+
 const (
 	acceleration = 0.03
 	speedDecay = 0.95

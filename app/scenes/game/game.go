@@ -94,9 +94,9 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		spriteWidth: semitrailerSpriteWidth,
 		spriteLength: semitrailerSpriteLength,
 		width: semitrailerSpriteWidth,
-		length: (1 - semitrailerFrontRatio) * semitrailerSpriteLength,
-		wheelsLocation: (semitrailerWheelLengthRatio - semitrailerFrontRatio) * semitrailerSpriteLength,
-		kingPinLocation: (kingPinRatio - semitrailerFrontRatio) * semitrailerSpriteLength,
+		length: (1 - semitrailerFrontLengthRatio) * semitrailerSpriteLength,
+		wheelsLocation: (semitrailerWheelLengthRatio - semitrailerFrontLengthRatio) * semitrailerSpriteLength,
+		kingPinLocation: (kingPinRatio - semitrailerFrontLengthRatio) * semitrailerSpriteLength,
 		frontX: 350,
 		frontY: 150,
 	}
@@ -263,7 +263,33 @@ func (g *Game) processTrailerMovement() {
 }
 
 func (g *Game) processTruckCollisions() bool {
-	return g.processCollisions(g.truck, append(getEdges(g.semitrailer), g.courseEdgeLines...))
+	truck := g.truck
+	obstacleEdgeLines := g.courseEdgeLines
+	if !g.semitrailer.isCoupled() {
+		obstacleEdgeLines = append(getEdges(g.semitrailer), obstacleEdgeLines...)
+	}
+
+	if g.processCollisions(truck, obstacleEdgeLines) {
+		return true
+	}
+
+	if g.semitrailer.isCoupled() {
+		for _, truckEdge := range getEdges(truck) {
+			for _, semitrailerEdge := range getEdges(g.semitrailer) {
+				if truckEdge.intersectsLine(semitrailerEdge) {
+					if truck.speed < 0 {
+						truck.moveForward(-truck.speed)
+					}
+					truck.speed = 0
+					truck.bumpVelocityX = 0
+					truck.bumpVelocityY = 0
+					return true
+				}
+			}
+		}
+	}
+
+	return false
 }
 
 func (g *Game) processTrailerCollisions() bool {
@@ -516,7 +542,12 @@ func (g *Game) drawTruck(screen *ebiten.Image, colorScale ebiten.ColorScale) {
 	geom.Translate(-g.truck.spriteLength * (1 - truckFrontRatio), -g.truck.spriteWidth / 2)
 	geom.Rotate(g.truck.direction)
 	geom.Translate(g.truck.frontX - g.viewTopLeft.X, g.truck.frontY - g.viewTopLeft.Y)
-	screen.DrawImage(g.truckImage, &ebiten.DrawImageOptions{ColorScale: colorScale, GeoM: geom})
+	drawImageOptions := &ebiten.DrawImageOptions{
+		ColorScale: colorScale,
+		GeoM: geom,
+		Filter: ebiten.FilterLinear,
+	}
+	screen.DrawImage(g.truckImage, drawImageOptions)
 }
 
 func (g *Game) drawTruckWheel(screen *ebiten.Image, offset float64) {
@@ -531,10 +562,15 @@ func (g *Game) drawTruckWheel(screen *ebiten.Image, offset float64) {
 
 func (g *Game) drawSemitrailer(screen *ebiten.Image, colorScale ebiten.ColorScale) {
 	geom := ebiten.GeoM{}
-	geom.Translate(-g.semitrailer.spriteLength * (1 - semitrailerFrontRatio), -g.semitrailer.spriteWidth / 2)
+	geom.Translate(-g.semitrailer.spriteLength * (1 - semitrailerFrontLengthRatio), -g.semitrailer.spriteWidth / 2)
 	geom.Rotate(g.semitrailer.direction)
 	geom.Translate(g.semitrailer.frontX - g.viewTopLeft.X, g.semitrailer.frontY - g.viewTopLeft.Y)
-	screen.DrawImage(g.semitrailerImage, &ebiten.DrawImageOptions{ColorScale: colorScale, GeoM: geom})
+	drawImageOptions := &ebiten.DrawImageOptions{
+		ColorScale: colorScale,
+		GeoM: geom,
+		Filter: ebiten.FilterLinear,
+	}
+	screen.DrawImage(g.semitrailerImage, drawImageOptions)
 }
 
 var courseSize = components.Coordinatesf{X: 1600, Y: 1400}
@@ -556,7 +592,7 @@ const (
 	truckWheelWidth = 12
 	couplingPlateRatio = 0.9
 
-	semitrailerFrontRatio = 0.4
+	semitrailerFrontLengthRatio = 0.4
 	semitrailerWheelLengthRatio = 0.7
 	kingPinRatio = 0.15
 	couplingSnapDistance = 4.0
