@@ -93,12 +93,23 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	semitrailer := &semitrailer{
 		spriteWidth: semitrailerSpriteWidth,
 		spriteLength: semitrailerSpriteLength,
-		width: semitrailerSpriteWidth,
+		width: semitrailerWidthRatio * semitrailerSpriteWidth,
 		length: (1 - semitrailerFrontLengthRatio) * semitrailerSpriteLength,
 		wheelsLocation: (semitrailerWheelLengthRatio - semitrailerFrontLengthRatio) * semitrailerSpriteLength,
 		kingPinLocation: (kingPinRatio - semitrailerFrontLengthRatio) * semitrailerSpriteLength,
 		frontX: 350,
 		frontY: 150,
+	}
+	truck := &truck{
+		spriteWidth: truckSpriteWidth,
+		spriteLength: truckSpriteLength,
+		width: truckWidthRatio * truckSpriteWidth,
+		length: (truckRearRatio - truckFrontRatio) * truckSpriteLength,
+		wheelDistance: truckSpriteLength * (truckRearWheelLengthRatio - truckFrontWheelLengthRatio),
+		couplingPlateLocation: (couplingPlateRatio - truckFrontRatio) * truckSpriteLength,
+		frontX: 580,
+		frontY: 150,
+		semitrailer: semitrailer,
 	}
 	return &Game{
 		roadImage: roadImage,
@@ -114,17 +125,7 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		viewTopLeft: components.Coordinatesf{},
 		courseBorders: courseBorders,
 		courseEdgeLines: getAllEdgeLines(courseBorders),
-		truck: &truck{
-			spriteWidth: truckSpriteWidth,
-			spriteLength: truckSpriteLength,
-			width: truckWidthRatio * truckSpriteWidth,
-			length: (truckRearRatio - truckFrontRatio) * truckSpriteLength,
-			wheelDistance: truckSpriteLength * (truckRearWheelLengthRatio - truckFrontWheelLengthRatio),
-			couplingPlateLocation: (couplingPlateRatio - truckFrontRatio) * truckSpriteLength,
-			frontX: 580,
-			frontY: 150,
-			semitrailer: semitrailer,
-		},
+		truck: truck,
 		semitrailer: semitrailer,
 		screenSize: components.Coordinatesf{},
 		isDisplayingMenu: false,
@@ -593,6 +594,7 @@ const (
 	truckWheelWidth = 12
 	couplingPlateRatio = 0.9
 
+	semitrailerWidthRatio = 0.9
 	semitrailerFrontLengthRatio = 0.3
 	semitrailerWheelLengthRatio = 0.7
 	kingPinRatio = 0.15
