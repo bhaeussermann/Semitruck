@@ -25,6 +25,7 @@ type Game struct {
 	truckImage *ebiten.Image
 	semitrailerImage *ebiten.Image
 	wheelImage *ebiten.Image
+	semitrailerDestinationImage *ebiten.Image
 	engineStream *engineStream
 	enginePlayer *audio.Player
 	bumpPlayer *audio.Player
@@ -41,6 +42,7 @@ type Game struct {
 	courseEdgeLines []*edgeLine
 	truck *truck
 	semitrailer *semitrailer
+	semitrailerDestination *semitrailerDestination
 }
 
 func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
@@ -111,11 +113,18 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		frontY: 150,
 		semitrailer: semitrailer,
 	}
+	semitrailerDestination := createSemitrailerDestination(
+		900, 250,
+		semitrailer.spriteWidth * semitrailerDestinationSizeFactor,
+		semitrailer.spriteLength * semitrailerDestinationSizeFactor,
+		math.Pi / 8,
+	)
 	return &Game{
 		roadImage: roadImage,
 		truckImage: truckImage,
 		semitrailerImage: semitrailerImage,
 		wheelImage: wheelImage,
+		semitrailerDestinationImage: getSemitrailerDestinationImage(semitrailerDestination),
 		engineStream: engineStream,
 		enginePlayer: enginePlayer,
 		bumpPlayer: bumpPlayer,
@@ -127,11 +136,35 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		courseEdgeLines: getAllEdgeLines(courseBorders),
 		truck: truck,
 		semitrailer: semitrailer,
+		semitrailerDestination: semitrailerDestination,
 		screenSize: components.Coordinatesf{},
 		isDisplayingMenu: false,
 		initializeMenu: sync.Once{},
 		menu: &menu.Menu{},
 	}, nil
+}
+
+func getSemitrailerDestinationImage(semitrailerDestination *semitrailerDestination) *ebiten.Image {
+	const lineWidth = 8
+	const padding = lineWidth / 2
+
+	semitrailerDestinationImage := ebiten.NewImage(int(semitrailerDestination.length), int(semitrailerDestination.width))
+	path := vector.Path{}
+	path.MoveTo(padding, padding)
+	path.LineTo(float32(semitrailerDestination.length - padding), padding)
+	path.LineTo(float32(semitrailerDestination.length - padding), float32(semitrailerDestination.width - padding))
+	path.LineTo(padding, float32(semitrailerDestination.width - padding))
+	path.Close()
+	destinationLinesColorScale := ebiten.ColorScale{}
+	destinationLinesColorScale.SetR(0.9)
+	destinationLinesColorScale.SetG(0.9)
+	destinationLinesColorScale.SetB(0)
+	vector.StrokePath(
+		semitrailerDestinationImage,
+		&path,
+		&vector.StrokeOptions{Width: lineWidth, LineJoin: vector.LineJoinRound},
+		&vector.DrawPathOptions{AntiAlias: true, ColorScale: destinationLinesColorScale})
+	return semitrailerDestinationImage
 }
 
 func getAllEdgeLines(borders []*border) []*edgeLine {
@@ -242,12 +275,16 @@ func (g *Game) processTrailerMovementAndCollisions() {
 		if g.semitrailer.hasBumpVelocity() {
 			g.semitrailer.pullTruck()
 		}
+
+		if g.isSemitrailerInDestination() {
+			g.semitrailer.couple(nil)
+		}
 	}
 }
 
 func (g *Game) processTrailerMovement() {
 	semitrailer := g.semitrailer
-	if !semitrailer.isCoupled() {
+	if !semitrailer.isCoupled() && !g.isSemitrailerInDestination() {
 		truckCouplingX, truckCouplingY := g.truck.getCouplingPlateLocation()
 		trailerCouplingX, trailerCouplingY := semitrailer.getKingPinLocation()
 		couplingDistance := math.Sqrt(sqr(truckCouplingX - trailerCouplingX) + sqr(truckCouplingY - trailerCouplingY))
@@ -274,20 +311,20 @@ func (g *Game) processTruckCollisions() bool {
 		return true
 	}
 
-	if g.semitrailer.isCoupled() {
-		trailerEdgesSansFront := getEdges(g.semitrailer)[1:]
-		for _, truckEdge := range getEdges(truck) {
-			for _, semitrailerEdge := range trailerEdgesSansFront {
-				if truckEdge.intersectsLine(semitrailerEdge) {
-					if truck.speed < 0 {
-						truck.moveForward(-truck.speed)
-					}
-					truck.speed = 0
-					truck.bumpVelocityX = 0
-					truck.bumpVelocityY = 0
-					return true
-				}
+	if !g.semitrailer.isCoupled() {
+		return false
+	}
+
+	trailerEdgesSansFront := getEdges(g.semitrailer)[1:]
+	for _, truckEdge := range getEdges(truck) {
+		if slices.ContainsFunc(trailerEdgesSansFront, truckEdge.intersectsLine) {
+			if truck.speed < 0 {
+				truck.moveForward(-truck.speed)
 			}
+			truck.speed = 0
+			truck.bumpVelocityX = 0
+			truck.bumpVelocityY = 0
+			return true
 		}
 	}
 
@@ -412,6 +449,14 @@ type intersectingLinePair struct {
 	edgeLine *edgeLine
 }
 
+func (g *Game) isSemitrailerInDestination() bool {
+	frontLeft, rearLeft, frontRight, rearRight := getCorners(g.semitrailer)
+	return g.semitrailerDestination.containsPoint(frontLeft.X, frontLeft.Y) &&
+		g.semitrailerDestination.containsPoint(frontRight.X, frontRight.Y) &&
+		g.semitrailerDestination.containsPoint(rearLeft.X, rearLeft.Y) &&
+		g.semitrailerDestination.containsPoint(rearRight.X, rearRight.Y)
+}
+
 func (g *Game) updateViewLocation() {
 	truckCenterX, truckCenterY := getCenter(g.truck)
 
@@ -451,6 +496,7 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	edgeStripeColorScale.Scale(g.menuBackgroundScale, g.menuBackgroundScale, g.menuBackgroundScale, 1)
 
 	g.drawRoad(screen, colorScale)
+	g.drawSemitrailerDestination(screen, colorScale)
 	for _, border := range g.courseBorders {
 		g.drawBorder(screen, border, colorScale, edgeStripeColorScale)
 	}
@@ -536,6 +582,18 @@ func (g *Game) drawEdgeStripes(screen *ebiten.Image, border *border, colorScale 
 		&vector.DrawPathOptions{AntiAlias: false, ColorScale: colorScale})
 }
 
+func (g *Game) drawSemitrailerDestination(screen *ebiten.Image, colorScale ebiten.ColorScale) {
+	geom := ebiten.GeoM{}
+	geom.Rotate(g.semitrailerDestination.direction)
+	geom.Translate(g.semitrailerDestination.topLeft.X - g.viewTopLeft.X, g.semitrailerDestination.topLeft.Y - g.viewTopLeft.Y)
+	drawImageOptions := &ebiten.DrawImageOptions{
+		ColorScale: colorScale,
+		GeoM: geom,
+		Filter: ebiten.FilterLinear,
+	}
+	screen.DrawImage(g.semitrailerDestinationImage, drawImageOptions)
+}
+
 func (g *Game) drawTruck(screen *ebiten.Image, colorScale ebiten.ColorScale) {
 	g.drawTruckWheel(screen, -g.truck.width / 2 + float64(truckWheelWidth) / 2)
 	g.drawTruckWheel(screen, g.truck.width / 2 - float64(truckWheelWidth) / 2)
@@ -599,6 +657,8 @@ const (
 	semitrailerWheelLengthRatio = 0.7
 	kingPinRatio = 0.15
 	couplingSnapDistance = 4.0
+
+	semitrailerDestinationSizeFactor = 1.2
 
 	bumpSpeedThreshold = 0.5
 )

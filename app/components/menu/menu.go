@@ -178,7 +178,7 @@ func (m *Menu) drawPointer(screen *ebiten.Image) {
 	drawGeom.Translate(-m.pointerLength, -m.pointerWidth / 2)
 	drawGeom.Rotate(angle)
 	drawGeom.Translate(m.pointerFront.X, m.pointerFront.Y)
-	screen.DrawImage(m.pointerImage, &ebiten.DrawImageOptions{GeoM: drawGeom})
+	screen.DrawImage(m.pointerImage, &ebiten.DrawImageOptions{GeoM: drawGeom, Filter: ebiten.FilterLinear})
 }
 
 func (m *Menu) drawMenu(screen *ebiten.Image) {

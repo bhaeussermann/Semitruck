@@ -2,6 +2,8 @@ package game
 
 import (
 	"math"
+
+	"github.com/bhaeussermann/semitruck/components"
 )
 
 type vehicle interface {
@@ -21,24 +23,36 @@ type location struct {
 	Direction float64
 }
 
-func getEdges(vehicle vehicle) []*edgeLine {
+func getCorners(vehicle vehicle) (components.Coordinatesf, components.Coordinatesf, components.Coordinatesf, components.Coordinatesf) {
 	dimensions := vehicle.getDimensions()
 	location := vehicle.getLocation()
 
+	horizontalLength := math.Cos(location.Direction) * dimensions.Length
+	verticalLength := math.Sin(location.Direction) * dimensions.Length
 	frontLeftX := location.FrontX + math.Sin(location.Direction) * dimensions.Width / 2
 	frontLeftY := location.FrontY - math.Cos(location.Direction) * dimensions.Width / 2
-	rearLeftX := frontLeftX - math.Cos(location.Direction) * dimensions.Length
-	rearLeftY := frontLeftY - math.Sin(location.Direction) * dimensions.Length
+	rearLeftX := frontLeftX - horizontalLength
+	rearLeftY := frontLeftY - verticalLength
 	frontRightX := location.FrontX - math.Sin(location.Direction) * dimensions.Width / 2
 	frontRightY := location.FrontY + math.Cos(location.Direction) * dimensions.Width / 2
-	rearRightX := frontRightX - math.Cos(location.Direction) * dimensions.Length
-	rearRightY := frontRightY - math.Sin(location.Direction) * dimensions.Length
+	rearRightX := frontRightX - horizontalLength
+	rearRightY := frontRightY - verticalLength
+
+	return components.Coordinatesf{ X: frontLeftX, Y: frontLeftY },
+		components.Coordinatesf{ X: rearLeftX, Y: rearLeftY },
+		components.Coordinatesf{ X: frontRightX, Y: frontRightY },
+		components.Coordinatesf{ X: rearRightX, Y: rearRightY }
+}
+
+func getEdges(vehicle vehicle) []*edgeLine {
+	frontLeft, rearLeft, frontRight, rearRight := getCorners(vehicle)
+	direction := vehicle.getLocation().Direction
 
 	return []*edgeLine{
-		createEdgeLine(frontLeftX, frontLeftY, frontRightX, frontRightY, location.Direction),
-		createEdgeLine(rearLeftX, rearLeftY, rearRightX, rearRightY, location.Direction + math.Pi),
-		createEdgeLine(frontLeftX, frontLeftY, rearLeftX, rearLeftY, location.Direction - math.Pi / 2),
-		createEdgeLine(frontRightX, frontRightY, rearRightX, rearRightY, location.Direction + math.Pi / 2),
+		createEdgeLine(frontLeft.X, frontLeft.Y, frontRight.X, frontRight.Y, direction),
+		createEdgeLine(rearLeft.X, rearLeft.Y, rearRight.X, rearRight.Y, direction + math.Pi),
+		createEdgeLine(frontLeft.X, frontLeft.Y, rearLeft.X, rearLeft.Y, direction - math.Pi / 2),
+		createEdgeLine(frontRight.X, frontRight.Y, rearRight.X, rearRight.Y, direction + math.Pi / 2),
 	}
 }
 
