@@ -5,6 +5,7 @@ import (
 )
 
 type WaveData []byte
+type Mp3Data []byte
 
 var (
 	//go:embed bump.wav
@@ -13,6 +14,6 @@ var (
 	//go:embed beep.wav
 	Beep_wav WaveData
 
-	//go:embed cheer.wav
-	Cheer_wav WaveData
+	//go:embed cheer.mp3
+	Cheer_mp3 Mp3Data
 )

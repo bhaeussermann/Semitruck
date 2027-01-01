@@ -98,15 +98,15 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	}
 	enginePlayer.SetBufferSize(time.Millisecond * 100)
 
-	bumpPlayer, error := sounds.Load(audioContext, sounds.Bump_wav)
+	bumpPlayer, error := sounds.LoadWave(audioContext, sounds.Bump_wav)
 	if error != nil {
 		return nil, error
 	}
-	beepPlayer, error := sounds.Load(audioContext, sounds.Beep_wav)
+	beepPlayer, error := sounds.LoadWave(audioContext, sounds.Beep_wav)
 	if error != nil {
 		return nil, error
 	}
-	cheerPlayer, error := sounds.Load(audioContext, sounds.Cheer_wav)
+	cheerPlayer, error := sounds.LoadMp3(audioContext, sounds.Cheer_mp3)
 	if error != nil {
 		return nil, error
 	}
