@@ -1,6 +1,8 @@
 package game
 
 import (
+	"bytes"
+	"fmt"
 	"image/color"
 	"log"
 	"math"
@@ -16,11 +18,15 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/goregular"
 )
 
 type Game struct {
 	screenSize components.Coordinatesf
+	regularTextFaceSource, boldTextFaceSource *text.GoTextFaceSource
 	roadImage *ebiten.Image
 	truckImage *ebiten.Image
 	semitrailerImage *ebiten.Image
@@ -30,6 +36,7 @@ type Game struct {
 	enginePlayer *audio.Player
 	bumpPlayer *audio.Player
 	beepPlayer *audio.Player
+	cheerPlayer *audio.Player
 
 	isDisplayingMenu bool
 	initializeMenu sync.Once
@@ -37,6 +44,9 @@ type Game struct {
 	menu *menu.Menu
 	exitToScene scenes.GetNextScene
 	viewTopLeft components.Coordinatesf
+
+	levelStartTime time.Time
+	levelCompletionTime time.Time
 
 	courseBorders []*border
 	courseEdgeLines []*edgeLine
@@ -46,6 +56,16 @@ type Game struct {
 }
 
 func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
+	regularTextFaceSource, error := text.NewGoTextFaceSource(bytes.NewReader(goregular.TTF))
+	if error != nil {
+		return nil, error
+	}
+
+	boldTextFaceSource, error := text.NewGoTextFaceSource(bytes.NewReader(gobold.TTF))
+	if error != nil {
+		return nil, error
+	}
+
 	roadImage, error := images.Load(images.Road_png)
 	if error != nil {
 		return nil, error
@@ -86,11 +106,16 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	if error != nil {
 		return nil, error
 	}
+	cheerPlayer, error := sounds.Load(audioContext, sounds.Cheer_wav)
+	if error != nil {
+		return nil, error
+	}
 
 	courseBorders := []*border{
 		createBorder([]point{{courseSize.X - 10, courseSize.Y - 10}, {10, courseSize.Y - 10}, {10, 10}, {courseSize.X - 10, 10}, {courseSize.X - 10, courseSize.Y - 10}}, 20),
 		createBorder([]point{{200, 550}, {500, 400}, {650, 380}, {650, 220}}, 20),
 		createBorder([]point{{450, 620}, {850, 620}}, 20),
+		createBorder([]point{{900, 600}, {1200, 800}}, 20),
 	}
 	semitrailer := &semitrailer{
 		spriteWidth: semitrailerSpriteWidth,
@@ -120,6 +145,8 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		math.Pi / 8,
 	)
 	return &Game{
+		regularTextFaceSource: regularTextFaceSource,
+		boldTextFaceSource: boldTextFaceSource,
 		roadImage: roadImage,
 		truckImage: truckImage,
 		semitrailerImage: semitrailerImage,
@@ -129,9 +156,11 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		enginePlayer: enginePlayer,
 		bumpPlayer: bumpPlayer,
 		beepPlayer: beepPlayer,
+		cheerPlayer: cheerPlayer,
 		exitToScene: exitToScene,
 		menuBackgroundScale: 1,
 		viewTopLeft: components.Coordinatesf{},
+		levelStartTime: time.Now(),
 		courseBorders: courseBorders,
 		courseEdgeLines: getAllEdgeLines(courseBorders),
 		truck: truck,
@@ -147,14 +176,23 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 func getSemitrailerDestinationImage(semitrailerDestination *semitrailerDestination) *ebiten.Image {
 	const lineWidth = 8
 	const padding = lineWidth / 2
+	const lineLength = 30
 
 	semitrailerDestinationImage := ebiten.NewImage(int(semitrailerDestination.length), int(semitrailerDestination.width))
 	path := vector.Path{}
-	path.MoveTo(padding, padding)
+	path.MoveTo(padding + lineLength, padding)
+	path.LineTo(padding, padding)
+	path.LineTo(padding, padding + lineLength)
+	path.MoveTo(float32(semitrailerDestination.length - padding - lineLength), padding)
 	path.LineTo(float32(semitrailerDestination.length - padding), padding)
+	path.LineTo(float32(semitrailerDestination.length - padding), padding + lineLength)
+	path.MoveTo(float32(semitrailerDestination.length - padding - lineLength), float32(semitrailerDestination.width - padding))
 	path.LineTo(float32(semitrailerDestination.length - padding), float32(semitrailerDestination.width - padding))
+	path.LineTo(float32(semitrailerDestination.length - padding), float32(semitrailerDestination.width - padding - lineLength))
+	path.MoveTo(padding + lineLength, float32(semitrailerDestination.width - padding))
 	path.LineTo(padding, float32(semitrailerDestination.width - padding))
-	path.Close()
+	path.LineTo(padding, float32(semitrailerDestination.width - padding - lineLength))
+
 	destinationLinesColorScale := ebiten.ColorScale{}
 	destinationLinesColorScale.SetR(0.9)
 	destinationLinesColorScale.SetG(0.9)
@@ -206,13 +244,22 @@ func (g *Game) Update() scenes.SceneChange {
 		}
 	}
 
-	g.processTruckMovementAndCollisions()
-	g.processTrailerMovementAndCollisions()
-	g.updateViewLocation()
+	if g.didCompleteLevel() {
+		g.enginePlayer.Pause()
 
-	g.engineStream.SetRPM(g.truck.getEngineRPM())
-	if !g.enginePlayer.IsPlaying() {
-		g.enginePlayer.Play()
+		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+			g.cheerPlayer.Pause()
+			return scenes.SceneChange{GetNextScene: g.exitToScene}
+		}
+	} else {
+		g.processTruckMovementAndCollisions()
+		g.processTrailerMovementAndCollisions()
+		g.updateViewLocation()
+
+		g.engineStream.SetRPM(g.truck.getEngineRPM())
+		if !g.enginePlayer.IsPlaying() {
+			g.enginePlayer.Play()
+		}
 	}
 
 	return scenes.SceneChange{}
@@ -228,6 +275,10 @@ func (g *Game) createMenu() {
 	if error != nil {
 		log.Fatal(error)
 	}
+}
+
+func (g *Game) didCompleteLevel() bool {
+	return g.isSemitrailerInDestination() && time.Now().After(g.levelCompletionTime.Add(completionScreenDelay))
 }
 
 func (g *Game) processTruckMovementAndCollisions() {
@@ -271,14 +322,6 @@ func (g *Game) processTrailerMovementAndCollisions() {
 			g.bumpPlayer.Rewind()
 			g.bumpPlayer.Play()
 		}
-
-		if g.semitrailer.hasBumpVelocity() {
-			g.semitrailer.pullTruck()
-		}
-
-		if g.isSemitrailerInDestination() {
-			g.semitrailer.couple(nil)
-		}
 	}
 }
 
@@ -297,6 +340,17 @@ func (g *Game) processTrailerMovement() {
 		truckCouplingX, truckCouplingY := g.truck.getCouplingPlateLocation()
 		semitrailer.pull(truckCouplingX, truckCouplingY)
 		semitrailer.moveFromBumpVelocity()
+
+		if g.semitrailer.hasBumpVelocity() {
+			g.semitrailer.pullTruck()
+		}
+
+		if g.isSemitrailerInDestination() {
+			g.semitrailer.couple(nil)
+			g.levelCompletionTime = time.Now()
+			g.cheerPlayer.Rewind()
+			g.cheerPlayer.Play()
+		}
 	}
 }
 
@@ -490,13 +544,12 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	colorScale := ebiten.ColorScale{}
 	colorScale.Scale(g.menuBackgroundScale, g.menuBackgroundScale, g.menuBackgroundScale, 1)
 
+	g.drawRoad(screen, colorScale)
+	g.drawSemitrailerDestination(screen, colorScale)
 	edgeStripeColorScale := ebiten.ColorScale{}
 	edgeStripeColorScale.SetG(0)
 	edgeStripeColorScale.SetB(0)
 	edgeStripeColorScale.Scale(g.menuBackgroundScale, g.menuBackgroundScale, g.menuBackgroundScale, 1)
-
-	g.drawRoad(screen, colorScale)
-	g.drawSemitrailerDestination(screen, colorScale)
 	for _, border := range g.courseBorders {
 		g.drawBorder(screen, border, colorScale, edgeStripeColorScale)
 	}
@@ -505,6 +558,8 @@ func (g *Game) Draw(screen *ebiten.Image) {
 
 	if g.isDisplayingMenu {
 		g.menu.Draw(screen)
+	} else if g.didCompleteLevel() {
+		g.drawLevelCompletionStats(screen)
 	}
 }
 
@@ -522,6 +577,53 @@ func MinF32(x float32, y float32) float32 {
 	} else {
 		return y
 	}
+}
+
+func (g *Game) drawLevelCompletionStats(screen *ebiten.Image) {
+	const windowWidth = 600
+	var windowBackgroundColor = color.RGBA{0, 0, 0, 128}
+	const headingTextSize = 36.0
+	const bodyTextSize = 24.0
+	const textMargin = 10.0
+	
+	headingTextFace := text.GoTextFace{
+		Source: g.boldTextFaceSource,
+		Size: headingTextSize,
+	}
+	bodyTextFace := text.GoTextFace{
+		Source: g.regularTextFaceSource,
+		Size: bodyTextSize,
+	}
+
+	var windowHeight float64 = textMargin + headingTextSize + textMargin * 2 + bodyTextSize + textMargin * 2 + bodyTextSize + textMargin * 2
+	vector.FillRect(screen, float32((g.screenSize.X - windowWidth) / 2), float32((g.screenSize.Y - windowHeight) / 2), windowWidth, float32(windowHeight), windowBackgroundColor, false)
+	centerX := g.screenSize.X / 2
+	lineY := (g.screenSize.Y - windowHeight) / 2 + textMargin
+	drawText(screen, centerX, lineY, "Level Complete", &headingTextFace, text.AlignCenter)
+	lineY += headingTextSize + textMargin * 2
+	completionDuration := g.levelCompletionTime.Sub(g.levelStartTime)
+	completionDurationLine := fmt.Sprintf(
+		"Completion time: %02d:%02d.%03d",
+		completionDuration / time.Minute,
+		completionDuration % time.Minute / time.Second,
+		completionDuration % time.Second / time.Millisecond)
+	drawText(screen, centerX, lineY, completionDurationLine, &bodyTextFace, text.AlignCenter)
+	lineY += bodyTextSize + textMargin * 2
+	drawText(screen, centerX, lineY, "Press ENTER to continue", &bodyTextFace, text.AlignCenter)
+}
+
+func drawText(screen *ebiten.Image, x, y float64, textString string, textFace *text.GoTextFace, alignment text.Align) {
+	drawGeom := ebiten.GeoM{}
+	drawGeom.Translate(x, y)
+	drawOptions := &text.DrawOptions{
+		DrawImageOptions: ebiten.DrawImageOptions{
+			GeoM: drawGeom,
+		},
+		LayoutOptions: text.LayoutOptions{
+			PrimaryAlign: alignment,
+		},
+	}
+	text.Draw(screen, textString, textFace, drawOptions)
 }
 
 func (g *Game) drawRoad(screen *ebiten.Image, colorScale ebiten.ColorScale) {
@@ -661,4 +763,6 @@ const (
 	semitrailerDestinationSizeFactor = 1.2
 
 	bumpSpeedThreshold = 0.5
+
+	completionScreenDelay = 1500 * time.Millisecond
 )

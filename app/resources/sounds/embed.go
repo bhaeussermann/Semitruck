@@ -12,4 +12,7 @@ var (
 
 	//go:embed beep.wav
 	Beep_wav WaveData
+
+	//go:embed cheer.wav
+	Cheer_wav WaveData
 )
