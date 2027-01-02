@@ -16,4 +16,7 @@ var (
 
 	//go:embed cheer.mp3
 	Cheer_mp3 Mp3Data
+
+	//go:embed hoh.wav
+	Hoh_wav WaveData
 )

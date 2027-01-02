@@ -1,6 +1,7 @@
 package game
 
 import (
+	"bytes"
 	"fmt"
 	"image/color"
 	"math"
@@ -9,6 +10,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/goregular"
 )
 
 func getSemitrailerDestinationImage(semitrailerDestination *semitrailerDestination) *ebiten.Image {
@@ -43,8 +46,52 @@ func getSemitrailerDestinationImage(semitrailerDestination *semitrailerDestinati
 	return semitrailerDestinationImage
 }
 
+func getHeadingTextFace() (*text.GoTextFace, error) {
+	boldTextFaceSource, error := text.NewGoTextFaceSource(bytes.NewReader(gobold.TTF))
+	if error != nil {
+		return nil, error
+	}
+	headingTextFace := text.GoTextFace{
+		Source: boldTextFaceSource,
+		Size: headingTextSize,
+	}
+	return &headingTextFace, nil
+}
+
+func getBodyTextFace() (*text.GoTextFace, error) {
+	regularTextFaceSource, error := getRegularTextFaceSource()
+	if error != nil {
+		return nil, error
+	}
+	bodyTextFace := text.GoTextFace{
+		Source: regularTextFaceSource,
+		Size: bodyTextSize,
+	}
+	return &bodyTextFace, nil
+}
+
+func getHudTextFace() (*text.GoTextFace, error) {
+	regularTextFaceSource, error := getRegularTextFaceSource()
+	if error != nil {
+		return nil, error
+	}
+	hudTextFace := text.GoTextFace{
+		Source: regularTextFaceSource,
+		Size: bodyTextSize,
+	}
+	return &hudTextFace, nil
+}
+
+func getRegularTextFaceSource() (*text.GoTextFaceSource, error) {
+	regularTextFaceSource, error := text.NewGoTextFaceSource(bytes.NewReader(goregular.TTF))
+	if error != nil {
+		return nil, error
+	}
+	return regularTextFaceSource, nil
+}
+
 func (g *Game) Draw(screen *ebiten.Image) {
-	if g.isDisplayingMenu {
+	if g.displayedScreen == displayedScreen_Menu {
 		g.menuBackgroundScale = MaxF32(menuBackgroundTargetScale, g.menuBackgroundScale - menuBackgroundFadeSpeed)
 	} else {
 		g.menuBackgroundScale = MinF32(1, g.menuBackgroundScale + menuBackgroundFadeSpeed)
@@ -63,59 +110,45 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 	g.drawTruck(screen, colorScale)
 	g.drawSemitrailer(screen, colorScale)
+	g.drawTimeLimit(screen, colorScale)
 
-	if g.isDisplayingMenu {
+	switch g.displayedScreen {
+	case displayedScreen_Menu:
 		g.menu.Draw(screen)
-	} else if g.didCompleteLevel() {
-		g.drawLevelCompletionStats(screen)
+	case displayedScreen_LevelComplete:
+		g.drawLevelCompletionStats(screen, colorScale)
+	case displayedScreen_TimeExpired:
+		g.drawTimeExpiredMessage(screen, colorScale)
 	}
 }
 
-func (g *Game) drawLevelCompletionStats(screen *ebiten.Image) {
-	const windowWidth = 600
-	var windowBackgroundColor = color.RGBA{0, 0, 0, 128}
-	const headingTextSize = 36.0
-	const bodyTextSize = 24.0
-	const textMargin = 10.0
-	
-	headingTextFace := text.GoTextFace{
-		Source: g.boldTextFaceSource,
-		Size: headingTextSize,
-	}
-	bodyTextFace := text.GoTextFace{
-		Source: g.regularTextFaceSource,
-		Size: bodyTextSize,
-	}
-
+func (g *Game) drawLevelCompletionStats(screen *ebiten.Image, colorScale ebiten.ColorScale) {
 	var windowHeight float64 = textMargin + headingTextSize + textMargin * 2 + bodyTextSize + textMargin * 2 + bodyTextSize + textMargin * 2
-	vector.FillRect(screen, float32((g.screenSize.X - windowWidth) / 2), float32((g.screenSize.Y - windowHeight) / 2), windowWidth, float32(windowHeight), windowBackgroundColor, false)
+	g.drawInformationWindow(screen, windowHeight)
 	centerX := g.screenSize.X / 2
 	lineY := (g.screenSize.Y - windowHeight) / 2 + textMargin
-	drawText(screen, centerX, lineY, "Level Complete", &headingTextFace, text.AlignCenter)
+	drawText(screen, centerX, lineY, "Level Complete", g.headingTextFace, text.AlignCenter, colorScale)
 	lineY += headingTextSize + textMargin * 2
-	completionDuration := g.levelCompletionTime.Sub(g.levelStartTime)
-	completionDurationLine := fmt.Sprintf(
-		"Completion time: %02d:%02d.%03d",
-		completionDuration / time.Minute,
-		completionDuration % time.Minute / time.Second,
-		completionDuration % time.Second / time.Millisecond)
-	drawText(screen, centerX, lineY, completionDurationLine, &bodyTextFace, text.AlignCenter)
+	drawText(screen, centerX, lineY, "Completion time: " + formatDuration(g.accruedElapsedDuration), g.bodyTextFace, text.AlignCenter, colorScale)
 	lineY += bodyTextSize + textMargin * 2
-	drawText(screen, centerX, lineY, "Press ENTER to continue", &bodyTextFace, text.AlignCenter)
+	drawText(screen, centerX, lineY, "Press ENTER to continue", g.bodyTextFace, text.AlignCenter, colorScale)
 }
 
-func drawText(screen *ebiten.Image, x, y float64, textString string, textFace *text.GoTextFace, alignment text.Align) {
-	drawGeom := ebiten.GeoM{}
-	drawGeom.Translate(x, y)
-	drawOptions := &text.DrawOptions{
-		DrawImageOptions: ebiten.DrawImageOptions{
-			GeoM: drawGeom,
-		},
-		LayoutOptions: text.LayoutOptions{
-			PrimaryAlign: alignment,
-		},
-	}
-	text.Draw(screen, textString, textFace, drawOptions)
+func (g *Game) drawTimeExpiredMessage(screen *ebiten.Image, colorScale ebiten.ColorScale) {
+	var windowHeight float64 = textMargin + headingTextSize + textMargin * 2 + bodyTextSize + textMargin
+	g.drawInformationWindow(screen, windowHeight)
+	centerX := g.screenSize.X / 2
+	lineY := (g.screenSize.Y - windowHeight) / 2 + textMargin
+	drawText(screen, centerX, lineY, "Time's up!", g.headingTextFace, text.AlignCenter, colorScale)
+	lineY += headingTextSize + textMargin * 2
+	drawText(screen, centerX, lineY, "Press ENTER to continue", g.bodyTextFace, text.AlignCenter, colorScale)
+}
+
+func (g *Game) drawInformationWindow(screen *ebiten.Image, windowHeight float64) {
+	const windowWidth = 600
+	var windowBackgroundColor = color.RGBA{0, 0, 0, 128}
+
+	vector.FillRect(screen, float32((g.screenSize.X - windowWidth) / 2), float32((g.screenSize.Y - windowHeight) / 2), windowWidth, float32(windowHeight), windowBackgroundColor, false)
 }
 
 func (g *Game) drawRoad(screen *ebiten.Image, colorScale ebiten.ColorScale) {
@@ -229,3 +262,40 @@ func (g *Game) drawSemitrailer(screen *ebiten.Image, colorScale ebiten.ColorScal
 	}
 	screen.DrawImage(g.semitrailerImage, drawImageOptions)
 }
+
+func (g *Game) drawTimeLimit(screen *ebiten.Image, colorScale ebiten.ColorScale) {
+	const textMargin = 20.0
+	
+	timeLeft := timeLimit - g.getElapsedDuration()
+	drawText(screen, g.screenSize.X - textMargin, textMargin, formatDuration(timeLeft), g.hudTextFace, text.AlignEnd, colorScale)
+}
+
+func drawText(screen *ebiten.Image, x, y float64, textString string, textFace *text.GoTextFace, alignment text.Align, colorScale ebiten.ColorScale) {
+	drawGeom := ebiten.GeoM{}
+	drawGeom.Translate(x, y)
+	drawOptions := &text.DrawOptions{
+		DrawImageOptions: ebiten.DrawImageOptions{
+			GeoM: drawGeom,
+			ColorScale: colorScale,
+		},
+		LayoutOptions: text.LayoutOptions{
+			PrimaryAlign: alignment,
+		},
+	}
+	text.Draw(screen, textString, textFace, drawOptions)
+}
+
+func formatDuration(duration time.Duration) string {
+	return fmt.Sprintf(
+		"%02d:%02d.%03d",
+		duration / time.Minute,
+		duration % time.Minute / time.Second,
+		duration % time.Second / time.Millisecond)
+}
+
+const (
+	headingTextSize = 36.0
+	bodyTextSize = 24.0
+	hudTextSize = 30.0
+	textMargin = 10.0
+)

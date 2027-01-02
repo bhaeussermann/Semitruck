@@ -14,19 +14,51 @@ import (
 )
 
 func (g *Game) Update() scenes.SceneChange {
-	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		g.isDisplayingMenu = !g.isDisplayingMenu
-		if g.isDisplayingMenu {
+	if (g.displayedScreen == displayedScreen_None) && (g.didCompleteLevel() || g.didTimeExpire()) {
+		if g.enginePlayer.IsPlaying() {
 			g.enginePlayer.PauseAndStopReading()
-			g.initializeMenu.Do(g.createMenu)
+		}
+		if g.didCompleteLevel() {
+			g.displayedScreen = displayedScreen_LevelComplete
+			g.cheerPlayer.Rewind()
+			g.cheerPlayer.Play()
+		} else {
+			g.displayedScreen = displayedScreen_TimeExpired
+			g.hohPlayer.Rewind()
+			g.hohPlayer.Play()
 		}
 	}
 
-	if g.isDisplayingMenu {
+	if (g.displayedScreen == displayedScreen_LevelComplete) || (g.displayedScreen == displayedScreen_TimeExpired) {
+		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
+			g.cheerPlayer.Pause()
+			g.hohPlayer.Pause()
+			return scenes.SceneChange{GetNextScene: g.exitToScene}
+		}
+		return scenes.SceneChange{};
+	}
+	
+	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		if g.displayedScreen == displayedScreen_None {
+			g.displayedScreen = displayedScreen_Menu
+		} else {
+			g.displayedScreen = displayedScreen_None
+		}
+		if g.displayedScreen == displayedScreen_Menu {
+			g.pauseTimer()
+			g.enginePlayer.PauseAndStopReading()
+			g.initializeMenu.Do(g.createMenu)
+		} else {
+			g.resumeTimer()
+		}
+	}
+
+	if g.displayedScreen == displayedScreen_Menu {
 		menuItemSelectionIndex := g.menu.Update()
 		switch menuItemSelectionIndex {
 		case 0:
-			g.isDisplayingMenu = false
+			g.resumeTimer()
+			g.displayedScreen = displayedScreen_None
 		case 1:
 			return scenes.SceneChange{GetNextScene: g.exitToScene}
 		default:
@@ -34,25 +66,35 @@ func (g *Game) Update() scenes.SceneChange {
 		}
 	}
 
-	if g.didCompleteLevel() {
-		g.enginePlayer.Pause()
+	g.processTruckMovementAndCollisions()
+	g.processTrailerMovementAndCollisions()
+	g.updateViewLocation()
 
-		if inpututil.IsKeyJustPressed(ebiten.KeyEnter) {
-			g.cheerPlayer.Pause()
-			return scenes.SceneChange{GetNextScene: g.exitToScene}
-		}
-	} else {
-		g.processTruckMovementAndCollisions()
-		g.processTrailerMovementAndCollisions()
-		g.updateViewLocation()
-
-		g.engineStream.SetRPM(g.truck.getEngineRPM())
-		if !g.enginePlayer.IsPlaying() {
-			g.enginePlayer.Play()
-		}
+	g.engineStream.SetRPM(g.truck.getEngineRPM())
+	if !g.enginePlayer.IsPlaying() {
+		g.enginePlayer.Play()
 	}
 
 	return scenes.SceneChange{}
+}
+
+func (g *Game) pauseTimer() {
+	g.isTimerRunning = false
+	g.accruedElapsedDuration += time.Since(g.continueTime)
+}
+
+func (g *Game) resumeTimer() {
+	g.isTimerRunning = true
+	g.continueTime = time.Now()
+}
+
+func (g *Game) getElapsedDuration() time.Duration {
+	elapsedDuration := g.accruedElapsedDuration
+	if g.isTimerRunning {
+		elapsedDuration += time.Since(g.continueTime)
+	}
+	if elapsedDuration >= timeLimit { return timeLimit }
+	return elapsedDuration
 }
 
 func (g *Game) createMenu() {
@@ -68,7 +110,11 @@ func (g *Game) createMenu() {
 }
 
 func (g *Game) didCompleteLevel() bool {
-	return g.isSemitrailerInDestination() && time.Now().After(g.levelCompletionTime.Add(completionScreenDelay))
+	return g.isSemitrailerInDestination() && time.Now().After(g.completionTime.Add(completionScreenDelay))
+}
+
+func (g *Game) didTimeExpire() bool {
+	return g.getElapsedDuration() >= timeLimit
 }
 
 func (g *Game) processTruckMovementAndCollisions() {
@@ -137,9 +183,8 @@ func (g *Game) processTrailerMovement() {
 
 		if g.isSemitrailerInDestination() {
 			g.semitrailer.couple(nil)
-			g.levelCompletionTime = time.Now()
-			g.cheerPlayer.Rewind()
-			g.cheerPlayer.Play()
+			g.pauseTimer()
+			g.completionTime = time.Now()
 		}
 	}
 }
@@ -328,4 +373,5 @@ func (g *Game) updateViewLocation() {
 const (
 	bumpSpeedThreshold = 0.5
 	completionScreenDelay = 1500 * time.Millisecond
+	timeLimit = 30 * time.Second
 )

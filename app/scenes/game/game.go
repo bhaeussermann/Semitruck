@@ -1,7 +1,6 @@
 package game
 
 import (
-	"bytes"
 	"image/color"
 	"math"
 	"slices"
@@ -16,13 +15,11 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 type Game struct {
 	screenSize components.Coordinatesf
-	regularTextFaceSource, boldTextFaceSource *text.GoTextFaceSource
+	headingTextFace, bodyTextFace, hudTextFace *text.GoTextFace
 	roadImage *ebiten.Image
 	truckImage *ebiten.Image
 	semitrailerImage *ebiten.Image
@@ -33,16 +30,19 @@ type Game struct {
 	bumpPlayer *audio.Player
 	beepPlayer *audio.Player
 	cheerPlayer *audio.Player
+	hohPlayer *audio.Player
 
-	isDisplayingMenu bool
+	displayedScreen displayedScreen
 	initializeMenu sync.Once
 	menuBackgroundScale float32
 	menu *menu.Menu
 	exitToScene scenes.GetNextScene
 	viewTopLeft components.Coordinatesf
 
-	levelStartTime time.Time
-	levelCompletionTime time.Time
+	isTimerRunning bool
+	continueTime time.Time
+	accruedElapsedDuration time.Duration
+	completionTime time.Time
 
 	courseBorders []*border
 	courseEdgeLines []*edgeLine
@@ -51,13 +51,25 @@ type Game struct {
 	semitrailerDestination *semitrailerDestination
 }
 
+type displayedScreen byte
+
+const (
+	displayedScreen_None = iota
+	displayedScreen_Menu
+	displayedScreen_LevelComplete
+	displayedScreen_TimeExpired
+)
+
 func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
-	regularTextFaceSource, error := text.NewGoTextFaceSource(bytes.NewReader(goregular.TTF))
+	headingTextFace, error := getHeadingTextFace()
 	if error != nil {
 		return nil, error
 	}
-
-	boldTextFaceSource, error := text.NewGoTextFaceSource(bytes.NewReader(gobold.TTF))
+	bodyTextFace, error := getBodyTextFace()
+	if error != nil {
+		return nil, error
+	}
+	hudTextFace, error := getHudTextFace()
 	if error != nil {
 		return nil, error
 	}
@@ -106,6 +118,10 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 	if error != nil {
 		return nil, error
 	}
+	hohPlayer, error := sounds.LoadWave(audioContext, sounds.Hoh_wav)
+	if error != nil {
+		return nil, error
+	}
 
 	courseBorders := []*border{
 		createBorder([]point{{courseSize.X - 10, courseSize.Y - 10}, {10, courseSize.Y - 10}, {10, 10}, {courseSize.X - 10, 10}, {courseSize.X - 10, courseSize.Y - 10}}, 20),
@@ -140,9 +156,10 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		semitrailer.spriteLength * semitrailerDestinationSizeFactor,
 		math.Pi / 8,
 	)
-	return &Game{
-		regularTextFaceSource: regularTextFaceSource,
-		boldTextFaceSource: boldTextFaceSource,
+	game := &Game{
+		headingTextFace: headingTextFace,
+		bodyTextFace: bodyTextFace,
+		hudTextFace: hudTextFace,
 		roadImage: roadImage,
 		truckImage: truckImage,
 		semitrailerImage: semitrailerImage,
@@ -153,20 +170,22 @@ func NewGame(exitToScene scenes.GetNextScene) (scenes.Scene, error) {
 		bumpPlayer: bumpPlayer,
 		beepPlayer: beepPlayer,
 		cheerPlayer: cheerPlayer,
+		hohPlayer: hohPlayer,
 		exitToScene: exitToScene,
 		menuBackgroundScale: 1,
 		viewTopLeft: components.Coordinatesf{},
-		levelStartTime: time.Now(),
 		courseBorders: courseBorders,
 		courseEdgeLines: getAllEdgeLines(courseBorders),
 		truck: truck,
 		semitrailer: semitrailer,
 		semitrailerDestination: semitrailerDestination,
 		screenSize: components.Coordinatesf{},
-		isDisplayingMenu: false,
+		displayedScreen: displayedScreen_None,
 		initializeMenu: sync.Once{},
 		menu: &menu.Menu{},
-	}, nil
+	}
+	game.resumeTimer()
+	return game, nil
 }
 
 func getAllEdgeLines(borders []*border) []*edgeLine {
@@ -182,7 +201,7 @@ func getAllEdgeLines(borders []*border) []*edgeLine {
 
 func (g *Game) SetScreenSize(width int, height int) {
 	g.screenSize = components.Coordinatesf{X: float64(width), Y: float64(height)}
-	if g.isDisplayingMenu {
+	if g.displayedScreen == displayedScreen_Menu {
 		g.menu.SetScreenSize(width, height)
 	}
 }
